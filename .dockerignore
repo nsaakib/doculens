@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!web
+!web/**
+!doculens
+!doculens/**

@@ -1,0 +1,12 @@
+.deps/
+.venv/
+.npm-cache/
+node_modules/
+dist/
+data/
+__pycache__/
+.pytest_cache/
+.env
+*.pyc
+samples/generated/
+docs/capture/

@@ -1,0 +1,128 @@
+{
+  "environment": {
+    "platform": "Windows-10-10.0.26200-SP0",
+    "cpu": "Intel64 Family 6 Model 78 Stepping 3, GenuineIntel",
+    "logical_cores": 4,
+    "ram_gib": 7.9,
+    "python": "3.11.7",
+    "extractor": "local rules"
+  },
+  "labeled_sample": {
+    "documents": [
+      {
+        "file": "invoice_1042.pdf",
+        "status": "needs_review",
+        "seconds": 1.129,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "supplier_copy_1042.pdf",
+        "status": "needs_review",
+        "seconds": 0.23,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "office_invoice_1043.pdf",
+        "status": "completed",
+        "seconds": 0.489,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "receipt_1044.png",
+        "status": "completed",
+        "seconds": 0.999,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "receipt_1045.jpg",
+        "status": "completed",
+        "seconds": 1.025,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "scanned_invoices.tiff",
+        "status": "completed",
+        "seconds": 1.546,
+        "expected_invoices": 2,
+        "actual_invoices": 2
+      },
+      {
+        "file": "supplier_records.xlsx",
+        "status": "needs_review",
+        "seconds": 1.451,
+        "expected_invoices": 2,
+        "actual_invoices": 2
+      },
+      {
+        "file": "legacy_invoices.xls",
+        "status": "completed",
+        "seconds": 0.319,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "invoices.csv",
+        "status": "completed",
+        "seconds": 0.461,
+        "expected_invoices": 1,
+        "actual_invoices": 1
+      },
+      {
+        "file": "damaged.pdf",
+        "status": "failed",
+        "seconds": 0.183,
+        "expected_invoices": 0,
+        "actual_invoices": 0
+      }
+    ],
+    "status_counts": {
+      "needs_review": 3,
+      "completed": 6,
+      "failed": 1
+    },
+    "elapsed_seconds": 7.833,
+    "field_correct": 88,
+    "field_total": 88,
+    "field_accuracy": {
+      "number": 1.0,
+      "date": 1.0,
+      "supplier": 1.0,
+      "customer": 1.0,
+      "subtotal": 1.0,
+      "tax": 1.0,
+      "total": 1.0,
+      "currency": 1.0
+    },
+    "line_items_correct": 11,
+    "line_items_total": 11,
+    "success_rate": 0.9,
+    "partial_rate": 0.0,
+    "failure_rate": 0.1
+  },
+  "mixed_pdf": {
+    "status": "completed",
+    "pages": 1000,
+    "failed_pages": 0,
+    "ocr_pages": 50,
+    "digital_pages": 950,
+    "invoice_count": 999,
+    "expected_invoices": 999,
+    "invoice_numbers_correct": 999,
+    "elapsed_seconds_including_restart": 55.412,
+    "file_bytes": 1511580,
+    "worker_processes_after_restart": 2,
+    "saved_pages_before_termination": 1,
+    "checkpoint_content_retained": true,
+    "reclaimed_page_ranges": 1,
+    "cross_range_invoice_pages": [
+      20,
+      21
+    ],
+    "peak_process_tree_rss_mib": 337.0
+  }
+}

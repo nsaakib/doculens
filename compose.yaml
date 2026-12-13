@@ -1,0 +1,15 @@
+services:
+  doculens:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DOCULENS_TOKEN: "${DOCULENS_TOKEN:?Set DOCULENS_TOKEN before starting Docker Compose}"
+      DOCULENS_LLM_MODEL: "${DOCULENS_LLM_MODEL:-}"
+      DOCULENS_LLM_BASE_URL: "${DOCULENS_LLM_BASE_URL:-https://api.openai.com/v1}"
+      DOCULENS_LLM_KEY: "${DOCULENS_LLM_KEY:-}"
+    volumes:
+      - doculens_data:/data
+volumes:
+  doculens_data:
