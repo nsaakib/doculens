@@ -1,12 +1,38 @@
 from collections import defaultdict
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import re
-import sqlite3
 from uuid import uuid4
 
-from .invoices import concepts, differences, identity, validate
+from psycopg import connect, sql
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from .embeddings import vector_text
+from .invoices import differences, validate
+
+
+DEFAULT_DATABASE_URL = "postgresql://doculens:doculens@127.0.0.1:5432/doculens"
+
+
+def database_url():
+    return os.getenv("DOCULENS_DATABASE_URL") or os.getenv("DATABASE_URL") or (
+        "" if os.getenv("PGHOST") else DEFAULT_DATABASE_URL
+    )
+
+
+class Record(dict):
+    """Allow named fields and positional access for small SQL aggregates."""
+
+    def __getitem__(self, key):
+        return tuple(self.values())[key] if isinstance(key, int) else super().__getitem__(key)
+
+
+def record_row(cursor):
+    make_row = dict_row(cursor)
+    return lambda values: Record(make_row(values))
 
 
 def encode(value):
@@ -21,8 +47,9 @@ def unpack(row, *fields):
 
 
 def index(conn, document_id, unit, invoice_id, text):
-    conn.execute("INSERT INTO search_index VALUES(?,?,?,?,?)",
-                 (document_id, unit, invoice_id, text, concepts(text)))
+    text = text.replace("\0", "")
+    conn.execute("INSERT INTO search_index(document_id,unit,invoice_id,content,embedding) VALUES(%s,%s,%s,%s,%s::vector)",
+                 (document_id, unit, invoice_id, text, vector_text(text)))
 
 
 def invoice_text(data):
@@ -33,31 +60,46 @@ def invoice_text(data):
 
 
 def add_event(conn, document_id, stage, detail):
-    conn.execute("INSERT INTO events(document_id,stage,detail) VALUES(?,?,?)", (document_id, stage, detail))
+    conn.execute("INSERT INTO events(document_id,stage,detail) VALUES(%s,%s,%s)", (document_id, stage, detail))
 
 
 class Store:
-    def __init__(self, directory):
+    def __init__(self, directory, *, schema=None):
         self.directory = Path(directory).resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.files = self.directory / "files"
         self.files.mkdir(exist_ok=True)
-        with self.session() as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+        self.schema = schema or os.getenv("DOCULENS_DB_SCHEMA", "doculens")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,60}", self.schema) or self.schema in {"public", "extensions"}:
+            raise ValueError("Use a dedicated lowercase PostgreSQL schema for DocuLens")
+        self._search_path = sql.SQL("SET LOCAL search_path TO {}, extensions, public").format(sql.Identifier(self.schema))
+        self.pool = ConnectionPool(database_url(), kwargs={
+            "row_factory": record_row, "prepare_threshold": None, "connect_timeout": 5,
+        }, min_size=1, max_size=6, timeout=8, open=False)
+        try:
+            self.pool.open(wait=True, timeout=8)
+            with self.session() as conn:
+                conn.execute("SELECT pg_advisory_xact_lock(184173295)")
+                conn.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
+                conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self.schema)))
+                conn.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+        except BaseException:
+            self.pool.close()
+            raise
 
     @contextmanager
     def session(self, *, write=False):
-        conn = sqlite3.connect(self.directory / "doculens.sqlite3", timeout=20)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
-        try:
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute(self._search_path)
+            conn.execute("SET LOCAL TIME ZONE 'UTC'")
             if write:
-                conn.execute("BEGIN IMMEDIATE")
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+                # Coordinate queue transitions, duplicate checks, and finalizers
+                # across workers. OCR and LLM calls run outside this transaction.
+                conn.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 184173296)")
+            yield conn
+
+    def close(self):
+        self.pool.close()
 
     def file(self, document_id, kind):
         return self.files / f"{document_id}.{kind}"
@@ -87,20 +129,20 @@ def invoice_record(row):
 def reconcile_validation(conn, document_ids=(), identities=()):
     document_ids = set(document_ids)
     for item in set(identities) - {None}:
-        document_ids.update(row[0] for row in conn.execute("SELECT document_id FROM invoices WHERE identity=?", (item,)))
+        document_ids.update(row[0] for row in conn.execute("SELECT document_id FROM invoices WHERE identity=%s", (item,)))
     for document_id in document_ids:
-        rows = conn.execute("SELECT * FROM invoices WHERE document_id=?", (document_id,)).fetchall()
+        rows = conn.execute("SELECT * FROM invoices WHERE document_id=%s", (document_id,)).fetchall()
         review = False
         for row in rows:
             duplicate = row["identity"] is not None and conn.execute(
-                "SELECT 1 FROM invoices WHERE identity=? AND id<>? LIMIT 1", (row["identity"], row["id"]),
+                "SELECT 1 FROM invoices WHERE identity=%s AND id<>%s LIMIT 1", (row["identity"], row["id"]),
             ).fetchone() is not None
             issues = validate(json.loads(row["data"]), duplicate)
             review |= bool(issues)
-            conn.execute("UPDATE invoices SET issues=? WHERE id=?", (encode(issues), row["id"]))
+            conn.execute("UPDATE invoices SET issues=%s WHERE id=%s", (encode(issues), row["id"]))
         conn.execute(
-            """UPDATE documents SET status=?, updated_at=CURRENT_TIMESTAMP
-               WHERE id=? AND status IN ('completed','needs_review')""",
+            """UPDATE documents SET status=%s, updated_at=CURRENT_TIMESTAMP
+               WHERE id=%s AND status IN ('completed','needs_review')""",
             ("needs_review" if review or not rows else "completed", document_id),
         )
 
@@ -109,31 +151,38 @@ def search(conn, query, mode, filters, limit=50):
     tokens = re.findall(r"[^\W_]+", query.casefold())[:24]
     if not tokens:
         return []
-    terms = concepts(query).split() if mode == "semantic" else []
-    # Company names and invoice numbers still anchor semantic results.
-    text_query = " AND ".join('"' + token + '"' for token in tokens)
-    match = "(content : (" + text_query + "))"
-    if terms:
-        match += " OR (concepts : (" + " OR ".join(terms) + "))"
-    clauses = ["search_index MATCH ?"]
-    args = [match]
+    clauses, args = [], []
     if filters.get("status"):
-        clauses.append("d.status=?")
+        clauses.append("d.status=%s")
         args.append(filters["status"])
     if filters.get("kind"):
-        clauses.append("d.kind=?")
+        clauses.append("d.kind=%s")
         args.append(filters["kind"])
-    sql = """
+    columns = """
         SELECT s.document_id,s.unit,s.invoice_id,d.name,d.kind,d.status,
-               snippet(search_index,3,'','',' … ',24) AS excerpt
-        FROM search_index s JOIN documents d ON d.id=s.document_id
-        WHERE """ + " AND ".join(clauses) + " ORDER BY bm25(search_index,0,0,0,4,1) LIMIT ?"
-    return [dict(row) for row in conn.execute(sql, (*args, limit))]
+               left(s.content, 300) AS excerpt
+        FROM search_index s JOIN documents d ON d.id=s.document_id WHERE
+    """
+    if mode == "semantic":
+        embedding = vector_text(query)
+        # The distance expression in ORDER BY stays indexable by pgvector HNSW.
+        clauses.append("s.embedding <=> %s::vector < 0.76")
+        args.append(embedding)
+        ordering = "s.embedding <=> %s::vector"
+        args.append(embedding)
+    else:
+        query_text = " ".join(tokens)
+        clauses.append("s.tokens @@ plainto_tsquery('simple', %s)")
+        args.append(query_text)
+        ordering = "ts_rank(s.tokens, plainto_tsquery('simple', %s)) DESC, s.document_id, s.unit"
+        args.append(query_text)
+    statement = columns + " AND ".join(clauses) + " ORDER BY " + ordering + " LIMIT %s"
+    return [dict(row) for row in conn.execute(statement, (*args, limit))]
 
 
 def verify(conn, left_ids, right_ids):
     def side(ids):
-        marks = ",".join("?" for _ in ids)
+        marks = ",".join("%s" for _ in ids)
         grouped = defaultdict(list)
         for row in conn.execute(
             f"""SELECT i.*, d.name FROM invoices i JOIN documents d ON d.id=i.document_id
@@ -158,39 +207,42 @@ def verify(conn, left_ids, right_ids):
 
 
 def save_comparison(conn, comparison_id, left_ids, right_ids):
-    conn.execute("DELETE FROM comparison_results WHERE comparison_id=?", (comparison_id,))
-    conn.executemany(
-        "INSERT INTO comparison_results VALUES(?,?,?,?,?,?,?)",
-        ((comparison_id, ordinal, item["status"], encode([row["id"] for row in item["left"]]),
-          encode([row["id"] for row in item["right"]]), encode(item["differences"]), encode(item["uncertain"]))
-         for ordinal, item in enumerate(verify(conn, left_ids, right_ids), 1)),
-    )
+    conn.execute("DELETE FROM comparison_results WHERE comparison_id=%s", (comparison_id,))
+    results = verify(conn, left_ids, right_ids)
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            "INSERT INTO comparison_results VALUES(%s,%s,%s,%s,%s,%s,%s)",
+            ((comparison_id, ordinal, item["status"], encode([row["id"] for row in item["left"]]),
+              encode([row["id"] for row in item["right"]]), encode(item["differences"]), encode(item["uncertain"]))
+             for ordinal, item in enumerate(results, 1)),
+        )
 
 
 def refresh_comparisons(conn, document_id):
     rows = conn.execute("""SELECT * FROM comparisons c
-        WHERE EXISTS (SELECT 1 FROM json_each(c.left_ids) WHERE value=?)
-           OR EXISTS (SELECT 1 FROM json_each(c.right_ids) WHERE value=?)""", (document_id, document_id)).fetchall()
+        WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(c.left_ids::jsonb) AS entry(id) WHERE id=%s)
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(c.right_ids::jsonb) AS entry(id) WHERE id=%s)""",
+                        (document_id, document_id)).fetchall()
     for row in rows:
         save_comparison(conn, row["id"], json.loads(row["left_ids"]), json.loads(row["right_ids"]))
 
 
 def read_comparison(conn, comparison_id, limit, offset):
     counts = dict.fromkeys(("matched", "mismatch", "unmatched", "ambiguous"), 0)
-    counts.update(conn.execute(
-        "SELECT status,count(*) FROM comparison_results WHERE comparison_id=? GROUP BY status", (comparison_id,),
+    counts.update((row[0], row[1]) for row in conn.execute(
+        "SELECT status,count(*) FROM comparison_results WHERE comparison_id=%s GROUP BY status", (comparison_id,),
     ))
     def details(ids):
         result = []
         for invoice_id in json.loads(ids):
             row = conn.execute("""SELECT i.*,d.name FROM invoices i JOIN documents d ON d.id=i.document_id
-                WHERE i.id=?""", (invoice_id,)).fetchone()
+                WHERE i.id=%s""", (invoice_id,)).fetchone()
             if row is not None:
                 result.append(invoice_record(row))
         return result
     items = []
     for row in conn.execute(
-        "SELECT * FROM comparison_results WHERE comparison_id=? ORDER BY ordinal LIMIT ? OFFSET ?",
+        "SELECT * FROM comparison_results WHERE comparison_id=%s ORDER BY ordinal LIMIT %s OFFSET %s",
         (comparison_id, limit, offset),
     ):
         items.append({"status": row["status"], "left": details(row["left_invoices"]), "right": details(row["right_invoices"]),
@@ -200,3 +252,10 @@ def read_comparison(conn, comparison_id, limit, offset):
 
 def new_id():
     return uuid4().hex
+
+
+def drop_test_schema(schema):
+    if not re.fullmatch(r"doculens_test_[a-f0-9]+", schema):
+        raise ValueError("Refusing to drop a non-test schema")
+    with connect(database_url(), connect_timeout=5) as conn:
+        conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))

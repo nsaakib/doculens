@@ -8,9 +8,18 @@ import pytest
 from doculens.api import create_app
 from doculens.invoices import ai_extract, clean, from_lines, money, validate
 from doculens.parsers import ocr_command
+from doculens.store import drop_test_schema, new_id
 from doculens.worker import claim, run_one, save_sources
 from scripts.fixtures import footer_lines, invoice_text, render_lines, small_fixtures
 import pymupdf
+
+
+@pytest.fixture(autouse=True)
+def database_schema(monkeypatch):
+    schema = "doculens_test_" + new_id()
+    monkeypatch.setenv("DOCULENS_DB_SCHEMA", schema)
+    yield
+    drop_test_schema(schema)
 
 
 @pytest.fixture
@@ -112,6 +121,12 @@ def test_comparisons_corrections_and_search(workspace, samples):
     semantic = client.get("/api/search", params={"q": "logistics", "mode": "semantic"}).json()["items"]
     assert any(item["document_id"] == left for item in semantic)
     assert client.get("/api/search", params={"q": "logistics", "mode": "keyword"}).json()["items"] == []
+    with store.session() as conn:
+        assert conn.execute("SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()
+        assert conn.execute("SELECT vector_dims(embedding) FROM search_index LIMIT 1").fetchone()[0] == 384
+        assert "USING hnsw" in conn.execute(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname='search_vectors'",
+        ).fetchone()[0]
 
 
 def test_worker_lease_reuses_saved_page(workspace, samples):
@@ -124,7 +139,7 @@ def test_worker_lease_reuses_saved_page(workspace, samples):
     text = "\n".join(invoice_text("DL-1042"))
     save_sources(store, job, [(1, "Page 1", "checkpoint-test", text, None, None)])
     with store.session(write=True) as conn:
-        conn.execute("UPDATE jobs SET lease_until=? WHERE id=?", (time.time() - 1, job["id"]))
+        conn.execute("UPDATE jobs SET lease_until=%s WHERE id=%s", (time.time() - 1, job["id"]))
     drain(store)
     assert client.get(f"/api/documents/{document}/sources/1").json()["method"] == "checkpoint-test"
     assert client.get(f"/api/documents/{document}/invoices").json()["total"] == 1

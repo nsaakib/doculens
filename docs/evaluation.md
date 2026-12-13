@@ -1,6 +1,6 @@
 # Evaluation
 
-The benchmark generates labeled synthetic invoices and runs the same API, durable queue, OCR and parser code as the app. The Windows test host reported four logical CPU cores, 7.9 GiB RAM and Python 3.11.7. This run used two worker processes and local rules with real Tesseract OCR. The LLM provider path was exercised separately by a controlled automated test.
+The benchmark generates labeled synthetic invoices and runs the same API, PostgreSQL queue, OCR and parser code as the app. The Windows test host reported four logical CPU cores, 7.9 GiB RAM and Python 3.11.7. PostgreSQL 16.16 and pgvector 1.0.0 ran in a local Docker container. This run used two worker processes and local rules with real Tesseract OCR. The LLM provider path was exercised separately by a controlled automated test.
 
 ## Labeled extraction sample
 
@@ -13,7 +13,7 @@ The corpus contains ten files across PDF, PNG, JPG, multi-frame TIFF, two-sheet 
 | Document processing success | 9/10 (90%), including 3 documents flagged for review |
 | Document partial rate | 0/10 (0%) |
 | Document failure rate | 1/10 (10%), the deliberately corrupted PDF |
-| Total upload-to-result time | 7.833 s across ten sequential uploads |
+| Total upload-to-result time | 28.888 s across ten sequential uploads |
 
 The dataset is small and synthetic, with a consistent invoice layout and controlled scanned images. The observed accuracy is specific to this dataset. Results on unfamiliar layouts, degraded scans and production invoice populations require a separate evaluation.
 
@@ -24,8 +24,8 @@ The dataset is small and synthetic, with a consistent invoice layout and control
 | PDF coverage | 1,000/1,000 pages, including 950 digital pages and 50 scanned pages |
 | Invoice records | 999/999 expected invoice numbers |
 | Failed pages | 0 |
-| End-to-end time with worker termination and recovery | 55.412 s |
-| Peak sampled process-tree memory | 337.0 MiB RSS, including the evaluator, workers and OCR subprocesses |
+| End-to-end time with worker termination and recovery | 75.134 s |
+| Peak sampled Windows process-tree memory | 359.0 MiB RSS across the evaluator, workers and OCR subprocesses. PostgreSQL container memory was outside this sample. |
 | Cross-range grouping | The invoice spanning pages 20 and 21 was stored as one record |
 | Worker recovery | One page was saved before termination, one range was reclaimed, and the saved page content was retained |
 
@@ -34,6 +34,7 @@ The PDF benchmark checks page coverage, invoice identity and grouping. Header an
 ## Verification
 
 - All 8 automated tests passed. The suite covers file validation, digital PDF, image OCR, TIFF frames, multi-sheet XLSX, XLS, CSV, partial PDF and failed-job retry, durable lease recovery, financial rules, evidence-grounded LLM output, PDF–PDF and PDF–Excel comparison, correction history, search and API access control.
-- The browser smoke test exercises upload, source preview, correction, live comparison results, search, retry, both themes and mobile navigation.
+- The browser smoke test passed on PostgreSQL and covered upload, source preview, correction, live comparison results, pgvector search, retry, both themes and mobile navigation.
+- The previous local demo was imported into PostgreSQL. All five uploaded documents, five invoices, thirteen jobs, one correction and one comparison were retained. The migrated comparison and semantic search were queried through the running API.
 
 Run python -m scripts.evaluate to reproduce the extraction and large-PDF measurements.

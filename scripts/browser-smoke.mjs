@@ -59,6 +59,9 @@ async function status(name) {
 }
 
 try {
+  const health = await (await fetch(baseURL + '/api/health')).json()
+  assert.equal(health.database, 'postgresql')
+  assert.equal(health.vector, 'pgvector')
   await page.goto(baseURL)
   await page.getByRole('heading', { name: 'Document overview' }).waitFor()
   if (record) {
@@ -67,7 +70,7 @@ try {
     running = true
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 85, maxWidth: 1280, maxHeight: 820 })
   }
-  await title('DocuLens · Upload, review and verify business documents')
+  await title('DocuLens · Document intelligence backed by PostgreSQL and pgvector')
   await page.getByLabel('Upload documents', { exact: true }).setInputFiles([
     fixture('invoice_1042.pdf'), fixture('supplier_records.xlsx'), fixture('receipt_1044.png'),
     fixture('office_invoice_1043.pdf'), fixture('damaged.pdf'),
@@ -108,7 +111,7 @@ try {
   await page.getByLabel('Search mode').selectOption('semantic')
   await page.getByRole('button', { name: 'Search', exact: true }).last().click()
   await page.locator('.search-results').getByRole('button', { name: 'supplier_records.xlsx' }).first().waitFor()
-  await title('Related-term search finds freight records for a logistics query.')
+  await title('pgvector similarity search finds freight records for a logistics query.')
   await page.getByRole('button', { name: 'Processing', exact: true }).click()
   await page.getByRole('button', { name: /damaged.pdf/ }).waitFor()
   await page.getByRole('button', { name: 'Retry', exact: true }).click()

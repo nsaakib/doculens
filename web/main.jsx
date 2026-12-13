@@ -25,7 +25,8 @@ const fields = [
 ]
 const itemFields = ['description', 'quantity', 'unit_price', 'amount']
 const fileTypes = '.pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv'
-const dateLabel = (value) => value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(value.replace(' ', 'T') + 'Z')) : '—'
+const dateLabel = (value) => value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
+  .format(new Date(value.replace(' ', 'T') + (/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? '' : 'Z'))) : '—'
 const fieldLabel = (field) => fields.find(([key]) => key === field)?.[1] ?? field.replaceAll('_', ' ')
 const authHeaders = () => {
   const token = sessionStorage.getItem('doculens-token')
@@ -392,7 +393,7 @@ function SearchPage({ initial, open }) {
     <section className="panel search-panel">
       <form className="toolbar" onSubmit={(event) => { event.preventDefault(); setExecuted(query.trim()) }}>
         <label className="search-input grow"><Search size={18}/><input aria-label="Query" maxLength={200} placeholder="Invoice number, supplier, or subject…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <select aria-label="Search mode" value={mode} onChange={(event) => setMode(event.target.value)}><option value="keyword">Keyword</option><option value="semantic">Related terms</option></select>
+        <select aria-label="Search mode" value={mode} onChange={(event) => setMode(event.target.value)}><option value="keyword">Keyword</option><option value="semantic">Semantic</option></select>
         <select aria-label="Search format" value={kind} onChange={(event) => setKind(event.target.value)}><option value="">All formats</option>{['pdf', 'xlsx', 'xls', 'csv', 'jpg', 'png', 'tiff'].map((value) => <option key={value}>{value}</option>)}</select>
         <button className="button primary"><Search size={16}/>Search</button>
       </form>
@@ -464,7 +465,7 @@ function SettingsPage({ theme, setTheme }) {
       <div className="settings-row"><div><strong>Dashboard theme</strong><p>Choose a light or dark workspace.</p></div><Theme theme={theme} setTheme={setTheme}/></div>
     </section>
     <section className="panel settings-panel"><PanelHeading title="Processing and access" /><ErrorText error={result.error} />
-      {result.data && [['OCR engine', result.data.ocr ? 'Tesseract available' : 'Tesseract unavailable'],
+      {result.data && [['Database', result.data.database], ['OCR engine', result.data.ocr ? 'Tesseract available' : 'Tesseract unavailable'],
         ['Invoice extraction', result.data.ai ? 'Rules + configured LLM' : 'Local rules'], ['Maximum file size', result.data.max_file_mb + ' MiB'],
         ['PDF page limit', result.data.max_pages.toLocaleString()], ['Workspace access', result.data.auth ? 'Access token required' : 'Local workspace']].map(([label, value]) =>
         <div className="settings-row" key={label}><strong>{label}</strong><span>{value}</span></div>)}

@@ -5,77 +5,79 @@
     "logical_cores": 4,
     "ram_gib": 7.9,
     "python": "3.11.7",
-    "extractor": "local rules"
+    "extractor": "local rules",
+    "database": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "pgvector": "1.0.0"
   },
   "labeled_sample": {
     "documents": [
       {
         "file": "invoice_1042.pdf",
         "status": "needs_review",
-        "seconds": 1.129,
+        "seconds": 3.183,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "supplier_copy_1042.pdf",
         "status": "needs_review",
-        "seconds": 0.23,
+        "seconds": 0.669,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "office_invoice_1043.pdf",
         "status": "completed",
-        "seconds": 0.489,
+        "seconds": 0.643,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "receipt_1044.png",
         "status": "completed",
-        "seconds": 0.999,
+        "seconds": 2.284,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "receipt_1045.jpg",
         "status": "completed",
-        "seconds": 1.025,
+        "seconds": 4.578,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "scanned_invoices.tiff",
         "status": "completed",
-        "seconds": 1.546,
+        "seconds": 12.068,
         "expected_invoices": 2,
         "actual_invoices": 2
       },
       {
         "file": "supplier_records.xlsx",
         "status": "needs_review",
-        "seconds": 1.451,
+        "seconds": 3.82,
         "expected_invoices": 2,
         "actual_invoices": 2
       },
       {
         "file": "legacy_invoices.xls",
         "status": "completed",
-        "seconds": 0.319,
+        "seconds": 0.537,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "invoices.csv",
         "status": "completed",
-        "seconds": 0.461,
+        "seconds": 0.711,
         "expected_invoices": 1,
         "actual_invoices": 1
       },
       {
         "file": "damaged.pdf",
         "status": "failed",
-        "seconds": 0.183,
+        "seconds": 0.394,
         "expected_invoices": 0,
         "actual_invoices": 0
       }
@@ -85,7 +87,7 @@
       "completed": 6,
       "failed": 1
     },
-    "elapsed_seconds": 7.833,
+    "elapsed_seconds": 28.888,
     "field_correct": 88,
     "field_total": 88,
     "field_accuracy": {
@@ -113,7 +115,7 @@
     "invoice_count": 999,
     "expected_invoices": 999,
     "invoice_numbers_correct": 999,
-    "elapsed_seconds_including_restart": 55.412,
+    "elapsed_seconds_including_restart": 75.134,
     "file_bytes": 1511580,
     "worker_processes_after_restart": 2,
     "saved_pages_before_termination": 1,
@@ -123,6 +125,6 @@
       20,
       21
     ],
-    "peak_process_tree_rss_mib": 337.0
+    "peak_process_tree_rss_mib": 359.0
   }
 }

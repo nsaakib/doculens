@@ -4,7 +4,7 @@ Interactive OpenAPI documentation is available at /api/docs. Requests to an inst
 
 | Method and path | Purpose |
 | --- | --- |
-| GET /api/health | Service availability and authentication mode |
+| GET /api/health | Service readiness, PostgreSQL and pgvector backend, and authentication mode |
 | GET /api/settings | OCR and LLM capability, access mode, upload limits |
 | GET /api/overview | Status totals and seven-day activity |
 | POST /api/documents | Multipart upload. Repeat the files field for each file. Returns 202 and per-file status. |

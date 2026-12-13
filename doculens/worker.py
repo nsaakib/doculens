@@ -1,7 +1,6 @@
 from contextlib import contextmanager
 import json
 import os
-import re
 import sys
 from threading import Event, Thread
 import time
@@ -21,7 +20,7 @@ class LeaseLost(Exception):
 
 
 def schedule(conn, document_id, stage, first=0, last=0):
-    conn.execute("INSERT OR IGNORE INTO jobs(document_id,stage,first_unit,last_unit) VALUES(?,?,?,?)",
+    conn.execute("INSERT INTO jobs(document_id,stage,first_unit,last_unit) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING",
                  (document_id, stage, first, last))
 
 
@@ -29,23 +28,23 @@ def claim(store):
     now = time.time()
     with store.session(write=True) as conn:
         abandoned = conn.execute(
-            "SELECT * FROM jobs WHERE status='running' AND lease_until<? AND attempts>=?", (now, MAX_ATTEMPTS),
+            "SELECT * FROM jobs WHERE status='running' AND lease_until<%s AND attempts>=%s", (now, MAX_ATTEMPTS),
         ).fetchall()
         for job in abandoned:
             record_failure(conn, job, "Worker stopped before completing this job")
         row = conn.execute(
             """SELECT j.*, d.kind FROM jobs j JOIN documents d ON j.document_id=d.id
-               WHERE (j.status='queued' AND j.available_at<=?) OR (j.status='running' AND j.lease_until<?)
+               WHERE (j.status='queued' AND j.available_at<=%s) OR (j.status='running' AND j.lease_until<%s)
                ORDER BY j.attempts, j.id LIMIT 1""", (now, now),
         ).fetchone()
         if row is None:
             return None
         job = dict(row) | {"token": new_id(), "attempts": row["attempts"] + 1}
         conn.execute(
-            "UPDATE jobs SET status='running',token=?,attempts=?,lease_until=? WHERE id=?",
+            "UPDATE jobs SET status='running',token=%s,attempts=%s,lease_until=%s WHERE id=%s",
             (job["token"], job["attempts"], now + LEASE, job["id"]),
         )
-        conn.execute("UPDATE documents SET status='processing', stage=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        conn.execute("UPDATE documents SET status='processing', stage=%s, updated_at=CURRENT_TIMESTAMP WHERE id=%s",
                      (job["stage"], job["document_id"]))
         if job["attempts"] > 1:
             add_event(conn, job["document_id"], job["stage"], f"Resuming job at attempt {job['attempts']}")
@@ -53,7 +52,7 @@ def claim(store):
 
 
 def require_owner(conn, job):
-    if not conn.execute("SELECT 1 FROM jobs WHERE id=? AND token=? AND status='running'",
+    if not conn.execute("SELECT 1 FROM jobs WHERE id=%s AND token=%s AND status='running'",
                         (job["id"], job["token"])).fetchone():
         raise LeaseLost
 
@@ -65,7 +64,7 @@ def heartbeat(store, job):
         while not stop.wait(LEASE / 3):
             with store.session(write=True) as conn:
                 count = conn.execute(
-                    "UPDATE jobs SET lease_until=? WHERE id=? AND token=? AND status='running'",
+                    "UPDATE jobs SET lease_until=%s WHERE id=%s AND token=%s AND status='running'",
                     (time.time() + LEASE, job["id"], job["token"]),
                 ).rowcount
             if not count:
@@ -87,15 +86,15 @@ def save_sources(store, job, rows):
         require_owner(conn, job)
         for unit, label, method, content, payload, error in rows:
             conn.execute(
-                """INSERT INTO sources VALUES(?,?,?,?,?,?,?)
+                """INSERT INTO sources VALUES(%s,%s,%s,%s,%s,%s,%s)
                    ON CONFLICT(document_id,unit) DO UPDATE SET
                    label=excluded.label,method=excluded.method,content=excluded.content,payload=excluded.payload,error=excluded.error""",
-                (document_id, unit, label, method, content, payload, error),
+                (document_id, unit, label.replace("\0", ""), method, content.replace("\0", ""), payload, error),
             )
-            conn.execute("DELETE FROM search_index WHERE document_id=? AND unit=? AND invoice_id IS NULL", (document_id, unit))
+            conn.execute("DELETE FROM search_index WHERE document_id=%s AND unit=%s AND invoice_id IS NULL", (document_id, unit))
             if content:
                 index(conn, document_id, unit, None, content)
-        conn.execute("UPDATE documents SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (document_id,))
+        conn.execute("UPDATE documents SET updated_at=CURRENT_TIMESTAMP WHERE id=%s", (document_id,))
 
 
 def inspect(store, job, path):
@@ -103,7 +102,7 @@ def inspect(store, job, path):
     total = parsers.page_count(path, kind) if kind not in parsers.TABLES else 0
     with store.session(write=True) as conn:
         require_owner(conn, job)
-        conn.execute("UPDATE documents SET total=? WHERE id=?", (total, document_id))
+        conn.execute("UPDATE documents SET total=%s WHERE id=%s", (total, document_id))
         if kind in parsers.TABLES:
             schedule(conn, document_id, "sheets")
         else:
@@ -116,7 +115,7 @@ def read_pages(store, job, path):
     document_id = job["document_id"]
     with store.session() as conn:
         seen = {row[0] for row in conn.execute(
-            "SELECT unit FROM sources WHERE document_id=? AND error IS NULL AND unit BETWEEN ? AND ?",
+            "SELECT unit FROM sources WHERE document_id=%s AND error IS NULL AND unit BETWEEN %s AND %s",
             (document_id, job["first_unit"], job["last_unit"]),
         )}
     with parsers.open_pages(path, job["kind"]) as document:
@@ -175,19 +174,19 @@ def read_sheets(store, job, path):
     save_sources(store, job, pending)
     with store.session(write=True) as conn:
         require_owner(conn, job)
-        conn.execute("UPDATE documents SET total=? WHERE id=?", (unit, job["document_id"]))
+        conn.execute("UPDATE documents SET total=%s WHERE id=%s", (unit, job["document_id"]))
         finish(conn, job)
 
 
 def extract(store, job):
     document_id = job["document_id"]
     with store.session() as conn:
-        failed = conn.execute("SELECT unit FROM sources WHERE document_id=? AND error IS NOT NULL", (document_id,)).fetchall()
+        failed = conn.execute("SELECT unit FROM sources WHERE document_id=%s AND error IS NOT NULL", (document_id,)).fetchall()
         usable = conn.execute(
-            "SELECT 1 FROM sources WHERE document_id=? AND error IS NULL AND content<>'' LIMIT 1", (document_id,),
+            "SELECT 1 FROM sources WHERE document_id=%s AND error IS NULL AND content<>'' LIMIT 1", (document_id,),
         ).fetchone() is not None
         sources = conn.execute(
-            "SELECT unit,content,payload FROM sources WHERE document_id=? AND error IS NULL ORDER BY unit", (document_id,),
+            "SELECT unit,content,payload FROM sources WHERE document_id=%s AND error IS NULL ORDER BY unit", (document_id,),
         )
         if job["kind"] in parsers.TABLES:
             records = from_rows(sources)
@@ -205,13 +204,13 @@ def extract(store, job):
         require_owner(conn, job)
         old = conn.execute(
             """SELECT i.*, EXISTS(SELECT 1 FROM corrections c WHERE c.invoice_id=i.id) AS corrected
-               FROM invoices i WHERE i.document_id=?""", (document_id,),
+               FROM invoices i WHERE i.document_id=%s""", (document_id,),
         ).fetchall()
         affected = {row["identity"] for row in old}
         corrected = [row for row in old if row["corrected"]]
-        conn.execute("UPDATE invoices SET ordinal=-ordinal WHERE document_id=?", (document_id,))
-        conn.execute("DELETE FROM invoices WHERE document_id=? AND id NOT IN (SELECT invoice_id FROM corrections)", (document_id,))
-        conn.execute("DELETE FROM search_index WHERE document_id=? AND invoice_id IS NOT NULL", (document_id,))
+        conn.execute("UPDATE invoices SET ordinal=-ordinal WHERE document_id=%s", (document_id,))
+        conn.execute("DELETE FROM invoices WHERE document_id=%s AND id NOT IN (SELECT invoice_id FROM corrections)", (document_id,))
+        conn.execute("DELETE FROM search_index WHERE document_id=%s AND invoice_id IS NOT NULL", (document_id,))
         preserved = set()
         for ordinal, (data, units) in enumerate(records, 1):
             key = identity(data)
@@ -223,7 +222,7 @@ def extract(store, job):
                 invoice_id = previous["id"]
                 preserved.add(invoice_id)
                 saved = json.loads(previous["data"])
-                audited = conn.execute("SELECT before_data,after_data FROM corrections WHERE invoice_id=?", (invoice_id,))
+                audited = conn.execute("SELECT before_data,after_data FROM corrections WHERE invoice_id=%s", (invoice_id,))
                 edited = set()
                 for change in audited:
                     before, after = (json.loads(change[field]) for field in ("before_data", "after_data"))
@@ -232,22 +231,22 @@ def extract(store, job):
                     data[field] = saved[field]
                     if field in saved["evidence"]:
                         data["evidence"][field] = saved["evidence"][field]
-                conn.execute("UPDATE invoices SET ordinal=?,identity=?,data=?,source_units=?,version=version+1 WHERE id=?",
+                conn.execute("UPDATE invoices SET ordinal=%s,identity=%s,data=%s,source_units=%s,version=version+1 WHERE id=%s",
                              (ordinal, identity(data), encode(data), encode(units), invoice_id))
             else:
                 invoice_id = new_id()
-                conn.execute("INSERT INTO invoices VALUES(?,?,?,?,?,?,?,1)",
+                conn.execute("INSERT INTO invoices VALUES(%s,%s,%s,%s,%s,%s,%s,1)",
                              (invoice_id, document_id, ordinal, key, encode(data), encode(units), "[]"))
             affected.add(identity(data))
             index(conn, document_id, units[0], invoice_id, invoice_text(data))
         for ordinal, row in enumerate((row for row in corrected if row["id"] not in preserved), len(records) + 1):
             data = json.loads(row["data"])
             data["flags"].append("Previously corrected record could not be linked after reprocessing")
-            conn.execute("UPDATE invoices SET ordinal=?,data=?,version=version+1 WHERE id=?", (ordinal, encode(data), row["id"]))
+            conn.execute("UPDATE invoices SET ordinal=%s,data=%s,version=version+1 WHERE id=%s", (ordinal, encode(data), row["id"]))
             index(conn, document_id, json.loads(row["source_units"])[0], row["id"], invoice_text(data))
         status = "partial" if failed and usable else "failed" if failed else "completed" if records else "needs_review"
         error = f"{len(failed)} source pages failed" if failed else "No invoices found" if not records else None
-        conn.execute("UPDATE documents SET status=?,stage='done',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        conn.execute("UPDATE documents SET status=%s,stage='done',error=%s,updated_at=CURRENT_TIMESTAMP WHERE id=%s",
                      (status, error, document_id))
         reconcile_validation(conn, [document_id], affected)
         refresh_comparisons(conn, document_id)
@@ -256,10 +255,10 @@ def extract(store, job):
 
 
 def finish(conn, job):
-    conn.execute("UPDATE jobs SET status='done',token=NULL,error=NULL WHERE id=?", (job["id"],))
+    conn.execute("UPDATE jobs SET status='done',token=NULL,error=NULL WHERE id=%s", (job["id"],))
     if job["stage"] in {"pages", "sheets"}:
         pending = conn.execute(
-            """SELECT 1 FROM jobs WHERE document_id=? AND stage IN ('pages','sheets')
+            """SELECT 1 FROM jobs WHERE document_id=%s AND stage IN ('pages','sheets')
                AND status IN ('queued','running') LIMIT 1""", (job["document_id"],),
         ).fetchone()
         if not pending:
@@ -268,18 +267,18 @@ def finish(conn, job):
 
 def record_failure(conn, job, message):
     document_id = job["document_id"]
-    conn.execute("UPDATE jobs SET status='failed',token=NULL,error=? WHERE id=?", (message, job["id"]))
+    conn.execute("UPDATE jobs SET status='failed',token=NULL,error=%s WHERE id=%s", (message, job["id"]))
     if job["stage"] == "pages":
         for unit in range(job["first_unit"], job["last_unit"] + 1):
-            conn.execute("INSERT OR IGNORE INTO sources VALUES(?,?,?,'failed','',NULL,?)",
+            conn.execute("INSERT INTO sources VALUES(%s,%s,%s,'failed','',NULL,%s) ON CONFLICT DO NOTHING",
                          (document_id, unit, f"Page {unit}", message))
         pending = conn.execute(
-            "SELECT 1 FROM jobs WHERE document_id=? AND stage='pages' AND status IN ('queued','running')", (document_id,),
+            "SELECT 1 FROM jobs WHERE document_id=%s AND stage='pages' AND status IN ('queued','running')", (document_id,),
         ).fetchone()
         if not pending:
             schedule(conn, document_id, "extract")
     else:
-        conn.execute("UPDATE documents SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        conn.execute("UPDATE documents SET status='failed',error=%s,updated_at=CURRENT_TIMESTAMP WHERE id=%s",
                      (message, document_id))
     add_event(conn, document_id, job["stage"], message)
 
@@ -316,7 +315,7 @@ def run_one(store):
             except LeaseLost:
                 return True
             if job["attempts"] < MAX_ATTEMPTS and not isinstance(exc, (ValueError, parsers.pymupdf.FileDataError)):
-                conn.execute("UPDATE jobs SET status='queued',token=NULL,error=?,available_at=? WHERE id=?",
+                conn.execute("UPDATE jobs SET status='queued',token=NULL,error=%s,available_at=%s WHERE id=%s",
                              (message, time.time() + 2 ** job["attempts"], job["id"]))
                 add_event(conn, job["document_id"], job["stage"], message + ". Retry scheduled.")
             else:
@@ -326,11 +325,14 @@ def run_one(store):
 
 def main():
     store = Store(os.getenv("DOCULENS_DATA", "data"))
-    while True:
-        if not run_one(store):
-            if "--drain" in sys.argv:
-                return
-            time.sleep(0.3)
+    try:
+        while True:
+            if not run_one(store):
+                if "--drain" in sys.argv:
+                    return
+                time.sleep(0.3)
+    finally:
+        store.close()
 
 
 if __name__ == "__main__":

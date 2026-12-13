@@ -1,6 +1,7 @@
 .deps/
 .venv/
 .npm-cache/
+.pg-check/
 node_modules/
 dist/
 data/

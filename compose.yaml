@@ -1,10 +1,30 @@
 services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: doculens
+      POSTGRES_DB: doculens
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docker Compose}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doculens -d doculens"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
   doculens:
     build: .
     init: true
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      PGHOST: db
+      PGDATABASE: doculens
+      PGUSER: doculens
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docker Compose}"
       DOCULENS_TOKEN: "${DOCULENS_TOKEN:?Set DOCULENS_TOKEN before starting Docker Compose}"
       DOCULENS_LLM_MODEL: "${DOCULENS_LLM_MODEL:-}"
       DOCULENS_LLM_BASE_URL: "${DOCULENS_LLM_BASE_URL:-https://api.openai.com/v1}"
@@ -13,3 +33,4 @@ services:
       - doculens_data:/data
 volumes:
   doculens_data:
+  postgres_data:

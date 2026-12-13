@@ -21,6 +21,7 @@ def main():
         parser.error("Choose between 1 and 8 background workers.")
     store = Store(args.data)
     os.environ["DOCULENS_DATA"] = str(store.directory)
+    store.close()
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     workers = [subprocess.Popen([sys.executable, "-m", "doculens.worker"], creationflags=flags) for _ in range(args.workers)]
     try:

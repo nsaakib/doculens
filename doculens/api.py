@@ -47,17 +47,20 @@ class Comparison(BaseModel):
 
 
 def exists(conn, document_id):
-    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    row = conn.execute("SELECT * FROM documents WHERE id=%s", (document_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Document not found")
     return row
 
 
-def create_app(data_dir=None, token=None):
+def create_app(data_dir=None, token=None, *, schema=None):
     @asynccontextmanager
     async def lifespan(app):
-        app.state.store = Store(data_dir or os.getenv("DOCULENS_DATA", "data"))
-        yield
+        app.state.store = Store(data_dir or os.getenv("DOCULENS_DATA", "data"), schema=schema)
+        try:
+            yield
+        finally:
+            app.state.store.close()
 
     app = FastAPI(title="DocuLens", version="1.0.0", lifespan=lifespan, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", redoc_url=None)
@@ -89,13 +92,15 @@ def create_app(data_dir=None, token=None):
         return response
 
     @app.get("/api/health")
-    def health():
-        return {"status": "ok", "authentication": bool(access_token)}
+    def health(request: Request):
+        with request.app.state.store.session() as conn:
+            conn.execute("SELECT 1")
+        return {"status": "ok", "authentication": bool(access_token), "database": "postgresql", "vector": "pgvector"}
 
     @app.get("/api/settings")
     def settings(request: Request):
         return {"ocr": bool(parsers.ocr_command()), "ai": ai_enabled(), "max_pages": parsers.MAX_PAGES,
-                "max_file_mb": FILE_LIMIT // 1024 ** 2, "auth": bool(access_token)}
+                "max_file_mb": FILE_LIMIT // 1024 ** 2, "auth": bool(access_token), "database": "PostgreSQL + pgvector"}
 
     @app.post("/api/documents", status_code=202)
     def upload(request: Request, files: Annotated[list[UploadFile], File()]):
@@ -104,7 +109,7 @@ def create_app(data_dir=None, token=None):
         store = request.app.state.store
         items = []
         for file in files:
-            name = (file.filename or "unnamed").replace("\\", "/").rsplit("/", 1)[-1][:240]
+            name = (file.filename or "unnamed").replace("\0", "").replace("\\", "/").rsplit("/", 1)[-1][:240]
             temporary = store.files / (new_id() + ".upload")
             final = None
             try:
@@ -122,14 +127,14 @@ def create_app(data_dir=None, token=None):
                         target.write(chunk)
                 sha = digest.hexdigest()
                 with store.session(write=True) as conn:
-                    duplicate = conn.execute("SELECT id FROM documents WHERE sha256=?", (sha,)).fetchone()
+                    duplicate = conn.execute("SELECT id FROM documents WHERE sha256=%s", (sha,)).fetchone()
                     if duplicate:
                         items.append({"name": name, "id": duplicate["id"], "status": "duplicate"})
                         continue
                     document_id = new_id()
                     final = store.file(document_id, kind)
                     temporary.replace(final)
-                    conn.execute("INSERT INTO documents(id,name,kind,sha256,size) VALUES(?,?,?,?,?)",
+                    conn.execute("INSERT INTO documents(id,name,kind,sha256,size) VALUES(%s,%s,%s,%s,%s)",
                                  (document_id, name, kind, sha, size))
                     schedule(conn, document_id, "inspect")
                     add_event(conn, document_id, "queued", "Document uploaded")
@@ -151,18 +156,18 @@ def create_app(data_dir=None, token=None):
             statuses = status.split(",")
             if not set(statuses).issubset(DOCUMENT_STATUSES):
                 raise HTTPException(422, "Unknown document status")
-            clauses.append("d.status IN (" + ",".join("?" for _ in statuses) + ")")
+            clauses.append("d.status IN (" + ",".join("%s" for _ in statuses) + ")")
             args.extend(statuses)
         if kind:
-            clauses.append("d.kind=?")
+            clauses.append("d.kind=%s")
             args.append(kind.casefold())
         if q:
-            clauses.append("instr(lower(d.name), lower(?))>0")
+            clauses.append("strpos(lower(d.name), lower(%s))>0")
             args.append(q[:200])
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with request.app.state.store.session() as conn:
             total = conn.execute("SELECT count(*) FROM documents d" + where, args).fetchone()[0]
-            rows = conn.execute(DOCUMENT_SELECT + where + " ORDER BY d.created_at DESC,d.rowid DESC LIMIT ? OFFSET ?",
+            rows = conn.execute(DOCUMENT_SELECT + where + " ORDER BY d.created_at DESC,d.id DESC LIMIT %s OFFSET %s",
                                 (*args, limit, offset))
             return {"total": total, "items": [document_record(row) for row in rows]}
 
@@ -171,24 +176,23 @@ def create_app(data_dir=None, token=None):
         with request.app.state.store.session() as conn:
             counts = {row[0]: row[1] for row in conn.execute("SELECT status,count(*) FROM documents GROUP BY status")}
             activity = [dict(row) for row in conn.execute("""
-                WITH RECURSIVE dates(day) AS (
-                    SELECT date('now','-6 days') UNION ALL SELECT date(day,'+1 day') FROM dates WHERE day<date('now')
-                )
-                SELECT day,
-                       (SELECT count(*) FROM documents WHERE date(created_at)=day) AS received,
-                       (SELECT count(DISTINCT document_id) FROM events WHERE stage='done' AND date(created_at)=day) AS processed
-                FROM dates
+                SELECT day::date AS day,
+                       (SELECT count(*) FROM documents WHERE created_at>=day AND created_at<day+interval '1 day') AS received,
+                       (SELECT count(DISTINCT document_id) FROM events
+                        WHERE stage='done' AND created_at>=day AND created_at<day+interval '1 day') AS processed
+                FROM generate_series(CURRENT_DATE-6, CURRENT_DATE, interval '1 day') AS dates(day)
+                ORDER BY day
             """)]
             return {"counts": counts, "activity": activity}
 
     @app.get("/api/documents/{document_id}")
     def document(request: Request, document_id: str):
         with request.app.state.store.session() as conn:
-            row = conn.execute(DOCUMENT_SELECT + " WHERE d.id=?", (document_id,)).fetchone()
+            row = conn.execute(DOCUMENT_SELECT + " WHERE d.id=%s", (document_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Document not found")
             events = [dict(item) for item in conn.execute(
-                "SELECT stage,detail,created_at FROM events WHERE document_id=? ORDER BY id DESC LIMIT 35", (document_id,),
+                "SELECT stage,detail,created_at FROM events WHERE document_id=%s ORDER BY id DESC LIMIT 35", (document_id,),
             )]
             return document_record(row) | {"events": events}
 
@@ -196,19 +200,19 @@ def create_app(data_dir=None, token=None):
     def invoices(request: Request, document_id: str, limit: PageSize = 25, offset: Offset = 0):
         with request.app.state.store.session() as conn:
             exists(conn, document_id)
-            total = conn.execute("SELECT count(*) FROM invoices WHERE document_id=?", (document_id,)).fetchone()[0]
-            rows = conn.execute("SELECT * FROM invoices WHERE document_id=? ORDER BY ordinal LIMIT ? OFFSET ?",
+            total = conn.execute("SELECT count(*) FROM invoices WHERE document_id=%s", (document_id,)).fetchone()[0]
+            rows = conn.execute("SELECT * FROM invoices WHERE document_id=%s ORDER BY ordinal LIMIT %s OFFSET %s",
                                 (document_id, limit, offset))
             return {"total": total, "items": [invoice_record(row) for row in rows]}
 
     @app.get("/api/invoices/{invoice_id}")
     def get_invoice(request: Request, invoice_id: str):
         with request.app.state.store.session() as conn:
-            row = conn.execute("SELECT * FROM invoices WHERE id=?", (invoice_id,)).fetchone()
+            row = conn.execute("SELECT * FROM invoices WHERE id=%s", (invoice_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Invoice not found")
             history = [dict(item) for item in conn.execute(
-                "SELECT version,reason,created_at,before_data,after_data FROM corrections WHERE invoice_id=? ORDER BY id DESC",
+                "SELECT version,reason,created_at,before_data,after_data FROM corrections WHERE invoice_id=%s ORDER BY id DESC",
                 (invoice_id,),
             )]
             for entry in history:
@@ -220,16 +224,16 @@ def create_app(data_dir=None, token=None):
     def sources(request: Request, document_id: str, errors: bool = False, limit: PageSize = 25, offset: Offset = 0):
         with request.app.state.store.session() as conn:
             exists(conn, document_id)
-            where = " WHERE document_id=?" + (" AND error IS NOT NULL" if errors else "")
+            where = " WHERE document_id=%s" + (" AND error IS NOT NULL" if errors else "")
             total = conn.execute("SELECT count(*) FROM sources" + where, (document_id,)).fetchone()[0]
-            rows = conn.execute("SELECT unit,label,method,error FROM sources" + where + " ORDER BY unit LIMIT ? OFFSET ?",
+            rows = conn.execute("SELECT unit,label,method,error FROM sources" + where + " ORDER BY unit LIMIT %s OFFSET %s",
                                 (document_id, limit, offset))
             return {"total": total, "items": [dict(row) for row in rows]}
 
     @app.get("/api/documents/{document_id}/sources/{unit}")
     def source(request: Request, document_id: str, unit: int):
         with request.app.state.store.session() as conn:
-            row = conn.execute("SELECT * FROM sources WHERE document_id=? AND unit=?", (document_id, unit)).fetchone()
+            row = conn.execute("SELECT * FROM sources WHERE document_id=%s AND unit=%s", (document_id, unit)).fetchone()
             if not row:
                 raise HTTPException(404, "Source not found")
             return dict(row) | {"payload": json.loads(row["payload"] or "null")}
@@ -263,7 +267,7 @@ def create_app(data_dir=None, token=None):
         if not body.reason.strip() or not body.values or set(body.values) - (set(FIELDS) | {"line_items"}):
             raise HTTPException(422, "Provide supported fields and a correction reason")
         with request.app.state.store.session(write=True) as conn:
-            row = conn.execute("SELECT * FROM invoices WHERE id=?", (invoice_id,)).fetchone()
+            row = conn.execute("SELECT * FROM invoices WHERE id=%s", (invoice_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Invoice not found")
             if row["version"] != body.version or exists(conn, row["document_id"])["status"] in ACTIVE:
@@ -291,14 +295,14 @@ def create_app(data_dir=None, token=None):
             )]
             current_identity = identity(data)
             version = row["version"] + 1
-            conn.execute("UPDATE invoices SET data=?,identity=?,version=? WHERE id=?", (encode(data), current_identity, version, invoice_id))
-            conn.execute("INSERT INTO corrections(invoice_id,version,before_data,after_data,reason) VALUES(?,?,?,?,?)",
+            conn.execute("UPDATE invoices SET data=%s,identity=%s,version=%s WHERE id=%s", (encode(data), current_identity, version, invoice_id))
+            conn.execute("INSERT INTO corrections(invoice_id,version,before_data,after_data,reason) VALUES(%s,%s,%s,%s,%s)",
                          (invoice_id, version, row["data"], encode(data), body.reason.strip()))
-            conn.execute("DELETE FROM search_index WHERE invoice_id=?", (invoice_id,))
+            conn.execute("DELETE FROM search_index WHERE invoice_id=%s", (invoice_id,))
             index(conn, row["document_id"], json.loads(row["source_units"])[0], invoice_id, invoice_text(data))
             reconcile_validation(conn, [row["document_id"]], [row["identity"], current_identity])
             refresh_comparisons(conn, row["document_id"])
-            return invoice_record(conn.execute("SELECT * FROM invoices WHERE id=?", (invoice_id,)).fetchone())
+            return invoice_record(conn.execute("SELECT * FROM invoices WHERE id=%s", (invoice_id,)).fetchone())
 
     @app.post("/api/documents/{document_id}/retry", status_code=202)
     def retry(request: Request, document_id: str):
@@ -307,17 +311,17 @@ def create_app(data_dir=None, token=None):
             if doc["status"] not in RETRYABLE:
                 raise HTTPException(409, "Only failed or partial documents can be retried")
             page_errors = [row[0] for row in conn.execute(
-                "SELECT unit FROM sources WHERE document_id=? AND error IS NOT NULL", (document_id,),
+                "SELECT unit FROM sources WHERE document_id=%s AND error IS NOT NULL", (document_id,),
             )]
             reset = "status='queued',attempts=0,available_at=0,lease_until=0,token=NULL,error=NULL"
             if page_errors:
-                conn.execute("DELETE FROM jobs WHERE document_id=? AND stage='extract'", (document_id,))
+                conn.execute("DELETE FROM jobs WHERE document_id=%s AND stage='extract'", (document_id,))
                 for unit in page_errors:
-                    conn.execute(f"UPDATE jobs SET {reset} WHERE document_id=? AND stage='pages' AND ? BETWEEN first_unit AND last_unit",
+                    conn.execute(f"UPDATE jobs SET {reset} WHERE document_id=%s AND stage='pages' AND %s BETWEEN first_unit AND last_unit",
                                  (document_id, unit))
             else:
-                conn.execute(f"UPDATE jobs SET {reset} WHERE document_id=? AND status='failed'", (document_id,))
-            conn.execute("UPDATE documents SET status='queued',stage='queued',error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?", (document_id,))
+                conn.execute(f"UPDATE jobs SET {reset} WHERE document_id=%s AND status='failed'", (document_id,))
+            conn.execute("UPDATE documents SET status='queued',stage='queued',error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=%s", (document_id,))
             add_event(conn, document_id, "queued", "Retry requested")
         return {"id": document_id, "status": "queued"}
 
@@ -337,7 +341,7 @@ def create_app(data_dir=None, token=None):
             if any(doc["status"] in (*ACTIVE, "failed") for doc in docs):
                 raise HTTPException(409, "All documents must have finished processing")
             comparison_id = new_id()
-            conn.execute("INSERT INTO comparisons(id,left_ids,right_ids) VALUES(?,?,?)", (comparison_id, encode(left), encode(right)))
+            conn.execute("INSERT INTO comparisons(id,left_ids,right_ids) VALUES(%s,%s,%s)", (comparison_id, encode(left), encode(right)))
             save_comparison(conn, comparison_id, left, right)
         return {"id": comparison_id}
 
@@ -345,12 +349,12 @@ def create_app(data_dir=None, token=None):
     def comparisons(request: Request):
         with request.app.state.store.session() as conn:
             return {"items": [dict(row) | {"left_ids": json.loads(row["left_ids"]), "right_ids": json.loads(row["right_ids"])}
-                              for row in conn.execute("SELECT * FROM comparisons ORDER BY created_at DESC,rowid DESC LIMIT 25")]}
+                              for row in conn.execute("SELECT * FROM comparisons ORDER BY created_at DESC,id DESC LIMIT 25")]}
 
     @app.get("/api/comparisons/{comparison_id}")
     def comparison(request: Request, comparison_id: str, limit: PageSize = 25, offset: Offset = 0):
         with request.app.state.store.session() as conn:
-            row = conn.execute("SELECT * FROM comparisons WHERE id=?", (comparison_id,)).fetchone()
+            row = conn.execute("SELECT * FROM comparisons WHERE id=%s", (comparison_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Comparison not found")
             return read_comparison(conn, comparison_id, limit, offset)

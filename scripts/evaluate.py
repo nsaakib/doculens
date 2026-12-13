@@ -14,8 +14,10 @@ from threading import Event, Thread
 
 from fastapi.testclient import TestClient
 import psutil
+from psycopg import connect
 
 from doculens.api import create_app
+from doculens.store import database_url, drop_test_schema, new_id
 from scripts.fixtures import large_fixture, small_fixtures
 
 
@@ -37,6 +39,21 @@ def workers(directory, count, lease=90):
                 process.terminate()
         for process in processes:
             process.wait(timeout=10)
+
+
+@contextmanager
+def test_database():
+    schema = "doculens_test_" + new_id()
+    previous = os.environ.get("DOCULENS_DB_SCHEMA")
+    os.environ["DOCULENS_DB_SCHEMA"] = schema
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("DOCULENS_DB_SCHEMA", None)
+        else:
+            os.environ["DOCULENS_DB_SCHEMA"] = previous
+        drop_test_schema(schema)
 
 
 @contextmanager
@@ -106,7 +123,7 @@ def measure_small(directory, labels):
     statuses = Counter()
     per_document = []
     item_hits = item_total = 0
-    with TestClient(create_app(data_path, token="")) as client, workers(data_path, 2):
+    with test_database(), TestClient(create_app(data_path, token="")) as client, workers(data_path, 2):
         start = time.perf_counter()
         for name, expected in labels.items():
             before = time.perf_counter()
@@ -142,7 +159,7 @@ def measure_large(directory):
     path = directory / "annual_invoices_1000.pdf"
     large_fixture(path)
     data_path = directory / "large_data"
-    with TestClient(create_app(data_path, token="")) as client, workers(data_path, 1, lease=8) as (processes, start_worker):
+    with test_database(), TestClient(create_app(data_path, token="")) as client, workers(data_path, 1, lease=8) as (processes, start_worker):
         store = client.app.state.store
         with memory_sample(processes) as memory:
             started = time.perf_counter()
@@ -157,7 +174,7 @@ def measure_large(directory):
                         SELECT s.unit,s.content FROM sources s
                         JOIN jobs j ON j.document_id=s.document_id AND j.stage='pages'
                           AND s.unit BETWEEN j.first_unit AND j.last_unit
-                        WHERE s.document_id=? AND j.status='running' AND s.error IS NULL
+                        WHERE s.document_id=%s AND j.status='running' AND s.error IS NULL
                     """, (doc_id,)).fetchall()
                 if checkpoint:
                     processes[0].kill()
@@ -171,13 +188,13 @@ def measure_large(directory):
             doc = wait(client, doc_id)
             elapsed = round(time.perf_counter() - started, 3)
         with store.session() as conn:
-            count = conn.execute("SELECT COUNT(*) FROM sources WHERE document_id=?", (doc_id,)).fetchone()[0]
-            status = {row[0]: row[1] for row in conn.execute("SELECT method,count(*) FROM sources WHERE document_id=? GROUP BY method", (doc_id,))}
-            invoice_rows = conn.execute("SELECT data,source_units FROM invoices WHERE document_id=?", (doc_id,)).fetchall()
+            count = conn.execute("SELECT COUNT(*) FROM sources WHERE document_id=%s", (doc_id,)).fetchone()[0]
+            status = {row[0]: row[1] for row in conn.execute("SELECT method,count(*) FROM sources WHERE document_id=%s GROUP BY method", (doc_id,))}
+            invoice_rows = conn.execute("SELECT data,source_units FROM invoices WHERE document_id=%s", (doc_id,)).fetchall()
             crossed = next((json.loads(row["source_units"]) for row in invoice_rows if json.loads(row["data"])["number"] == "BIG-0020"), None)
-            verified = all(conn.execute("SELECT content FROM sources WHERE document_id=? AND unit=?", (doc_id, row["unit"])).fetchone()[0]
+            verified = all(conn.execute("SELECT content FROM sources WHERE document_id=%s AND unit=%s", (doc_id, row["unit"])).fetchone()[0]
                            == row["content"] for row in checkpoint)
-            reclaimed = conn.execute("SELECT count(*) FROM jobs WHERE document_id=? AND stage='pages' AND attempts>1", (doc_id,)).fetchone()[0]
+            reclaimed = conn.execute("SELECT count(*) FROM jobs WHERE document_id=%s AND stage='pages' AND attempts>1", (doc_id,)).fetchone()[0]
             distinct = {json.loads(row["data"])["number"] for row in invoice_rows}
     expected = {f"BIG-{unit:04d}" for unit in range(1, 1001) if unit != 21}
     result = {
@@ -208,10 +225,13 @@ def main():
                             "extractor": "rules + LLM" if os.getenv("DOCULENS_LLM_MODEL") else "local rules"},
             "labeled_sample": measure_small(directory, labels),
         }
+        with connect(database_url()) as conn:
+            result["environment"]["database"] = conn.execute("SHOW server_version").fetchone()[0]
+            result["environment"]["pgvector"] = conn.execute("SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()[0]
         if not args.small_only:
             result["mixed_pdf"] = measure_large(directory)
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(json.dumps(result, indent=2))
 
 
