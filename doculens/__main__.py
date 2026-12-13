@@ -11,8 +11,8 @@ from .store import Store
 def main():
     parser = argparse.ArgumentParser(description="Run DocuLens and its background workers.")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", default=8000, type=int)
-    parser.add_argument("--workers", default=2, type=int)
+    parser.add_argument("--port", default=os.getenv("PORT", "8000"), type=int)
+    parser.add_argument("--workers", default=os.getenv("DOCULENS_WORKERS", "2"), type=int)
     parser.add_argument("--data", default=os.getenv("DOCULENS_DATA", "data"))
     args = parser.parse_args()
     if args.host not in {"127.0.0.1", "localhost", "::1"} and not os.getenv("DOCULENS_TOKEN"):

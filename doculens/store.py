@@ -12,6 +12,7 @@ from psycopg_pool import ConnectionPool
 
 from .embeddings import vector_text
 from .invoices import differences, validate
+from .storage import OriginalFiles
 
 
 DEFAULT_DATABASE_URL = "postgresql://doculens:doculens@127.0.0.1:5432/doculens"
@@ -72,6 +73,7 @@ class Store:
         self.schema = schema or os.getenv("DOCULENS_DB_SCHEMA", "doculens")
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,60}", self.schema) or self.schema in {"public", "extensions"}:
             raise ValueError("Use a dedicated lowercase PostgreSQL schema for DocuLens")
+        self.originals = OriginalFiles(self.files, self.schema)
         self._search_path = sql.SQL("SET LOCAL search_path TO {}, extensions, public").format(sql.Identifier(self.schema))
         self.pool = ConnectionPool(database_url(), kwargs={
             "row_factory": record_row, "prepare_threshold": None, "connect_timeout": 5,
@@ -102,7 +104,7 @@ class Store:
         self.pool.close()
 
     def file(self, document_id, kind):
-        return self.files / f"{document_id}.{kind}"
+        return self.originals.path(document_id, kind)
 
 
 DOCUMENT_SELECT = """

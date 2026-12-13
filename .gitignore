@@ -8,6 +8,8 @@ data/
 __pycache__/
 .pytest_cache/
 .env
+.env.*
+.vercel/
 *.pyc
 samples/generated/
 docs/capture/

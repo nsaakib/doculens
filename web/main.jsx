@@ -25,6 +25,7 @@ const fields = [
 ]
 const itemFields = ['description', 'quantity', 'unit_price', 'amount']
 const fileTypes = '.pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv'
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '') + '/api'
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
   .format(new Date(value.replace(' ', 'T') + (/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? '' : 'Z'))) : '—'
 const fieldLabel = (field) => fields.find(([key]) => key === field)?.[1] ?? field.replaceAll('_', ' ')
@@ -34,7 +35,7 @@ const authHeaders = () => {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch('/api' + path, { ...options, headers: { ...authHeaders(), ...options.headers } })
+  const response = await fetch(apiBase + path, { ...options, headers: { ...authHeaders(), ...options.headers } })
   if (!response.ok) {
     const error = await response.json().catch(() => ({}))
     if (response.status === 401) window.dispatchEvent(new Event('workspace-locked'))
@@ -247,7 +248,7 @@ function SourceView({ document, unit, onUnit }) {
     if (!base || !showImage || !canRender) return
     let live = true
     let url
-    fetch('/api' + base + '/preview', { headers: authHeaders() }).then(async (response) => {
+    fetch(apiBase + base + '/preview', { headers: authHeaders() }).then(async (response) => {
       if (!response.ok) throw new Error('Preview unavailable')
       return response.blob()
     }).then((blob) => { if (live) { url = URL.createObjectURL(blob); setPreview(url) } })

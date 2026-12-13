@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
+from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import parsers
@@ -65,10 +66,15 @@ def create_app(data_dir=None, token=None, *, schema=None):
     app = FastAPI(title="DocuLens", version="1.0.0", lifespan=lifespan, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", redoc_url=None)
     access_token = token if token is not None else os.getenv("DOCULENS_TOKEN", "")
+    max_file_mb = max(1, min(FILE_LIMIT // 1024 ** 2, int(os.getenv("DOCULENS_MAX_FILE_MB", "128"))))
+    allowed_origins = {origin.strip().rstrip("/") for origin in os.getenv("DOCULENS_ALLOWED_ORIGINS", "").split(",")
+                       if origin.strip()}
     allowed_hosts = ["localhost", "127.0.0.1", "[::1]"]
     if data_dir is not None:
         allowed_hosts.append("testserver")
     allowed_hosts.extend(host.strip() for host in os.getenv("DOCULENS_ALLOWED_HOSTS", "").split(",") if host.strip())
+    if hostname := os.getenv("RENDER_EXTERNAL_HOSTNAME"):
+        allowed_hosts.append(hostname)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts, www_redirect=False)
 
     @app.middleware("http")
@@ -78,7 +84,9 @@ def create_app(data_dir=None, token=None, *, schema=None):
                                                         ("Bearer " + access_token).encode()):
                 return JSONResponse({"detail": "A valid workspace access token is required"}, 401)
             origin = request.headers.get("origin")
-            if request.method not in {"GET", "HEAD", "OPTIONS"} and origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
+            if (request.method not in {"GET", "HEAD", "OPTIONS"} and origin
+                    and origin.rstrip("/") != str(request.base_url).rstrip("/")
+                    and origin.rstrip("/") not in allowed_origins):
                 return JSONResponse({"detail": "Untrusted origin"}, 403)
             if request.method == "POST" and request.url.path == "/api/documents":
                 length = request.headers.get("content-length", "")
@@ -91,16 +99,21 @@ def create_app(data_dir=None, token=None, *, schema=None):
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    if allowed_origins:
+        app.add_middleware(CORSMiddleware, allow_origins=sorted(allowed_origins),
+                           allow_methods=["GET", "POST", "PATCH"], allow_headers=["Authorization", "Content-Type"])
+
     @app.get("/api/health")
     def health(request: Request):
         with request.app.state.store.session() as conn:
             conn.execute("SELECT 1")
-        return {"status": "ok", "authentication": bool(access_token), "database": "postgresql", "vector": "pgvector"}
+        return {"status": "ok", "authentication": bool(access_token), "database": "postgresql", "vector": "pgvector",
+                "storage": "s3" if request.app.state.store.originals.client else "disk"}
 
     @app.get("/api/settings")
     def settings(request: Request):
         return {"ocr": bool(parsers.ocr_command()), "ai": ai_enabled(), "max_pages": parsers.MAX_PAGES,
-                "max_file_mb": FILE_LIMIT // 1024 ** 2, "auth": bool(access_token), "database": "PostgreSQL + pgvector"}
+                "max_file_mb": max_file_mb, "auth": bool(access_token), "database": "PostgreSQL + pgvector"}
 
     @app.post("/api/documents", status_code=202)
     def upload(request: Request, files: Annotated[list[UploadFile], File()]):
@@ -111,7 +124,6 @@ def create_app(data_dir=None, token=None, *, schema=None):
         for file in files:
             name = (file.filename or "unnamed").replace("\0", "").replace("\\", "/").rsplit("/", 1)[-1][:240]
             temporary = store.files / (new_id() + ".upload")
-            final = None
             try:
                 prefix = file.file.read(4096)
                 kind = parsers.detect(name, prefix)
@@ -121,29 +133,36 @@ def create_app(data_dir=None, token=None, *, schema=None):
                 with temporary.open("xb") as target:
                     while chunk := file.file.read(1024 * 1024):
                         size += len(chunk)
-                        if size > FILE_LIMIT:
-                            raise ValueError("File exceeds 128 MiB")
+                        if size > max_file_mb * 1024 ** 2:
+                            raise ValueError(f"File exceeds {max_file_mb} MiB")
                         digest.update(chunk)
                         target.write(chunk)
                 sha = digest.hexdigest()
+                with store.session() as conn:
+                    duplicate = conn.execute("SELECT id FROM documents WHERE sha256=%s", (sha,)).fetchone()
+                if duplicate:
+                    items.append({"name": name, "id": duplicate["id"], "status": "duplicate"})
+                    continue
+                document_id = new_id()
+                store.originals.publish(temporary, document_id, kind)
                 with store.session(write=True) as conn:
                     duplicate = conn.execute("SELECT id FROM documents WHERE sha256=%s", (sha,)).fetchone()
-                    if duplicate:
-                        items.append({"name": name, "id": duplicate["id"], "status": "duplicate"})
-                        continue
-                    document_id = new_id()
-                    final = store.file(document_id, kind)
-                    temporary.replace(final)
-                    conn.execute("INSERT INTO documents(id,name,kind,sha256,size) VALUES(%s,%s,%s,%s,%s)",
-                                 (document_id, name, kind, sha, size))
-                    schedule(conn, document_id, "inspect")
-                    add_event(conn, document_id, "queued", "Document uploaded")
-                items.append({"name": name, "id": document_id, "status": "queued"})
+                    if duplicate is None:
+                        conn.execute("INSERT INTO documents(id,name,kind,sha256,size) VALUES(%s,%s,%s,%s,%s)",
+                                     (document_id, name, kind, sha, size))
+                        schedule(conn, document_id, "inspect")
+                        add_event(conn, document_id, "queued", "Document uploaded")
+                if duplicate:
+                    try:
+                        store.originals.discard(document_id, kind)
+                    except OSError:
+                        pass  # A redundant object cannot invalidate the existing upload.
+                    items.append({"name": name, "id": duplicate["id"], "status": "duplicate"})
+                else:
+                    items.append({"name": name, "id": document_id, "status": "queued"})
             except ValueError as exc:
                 items.append({"name": name, "status": "rejected", "error": str(exc)})
             except OSError:
-                if final:
-                    final.unlink(missing_ok=True)
                 items.append({"name": name, "status": "rejected", "error": "Could not save the file"})
             finally:
                 temporary.unlink(missing_ok=True)
@@ -246,7 +265,7 @@ def create_app(data_dir=None, token=None, *, schema=None):
             if doc["kind"] in parsers.TABLES or not 1 <= unit <= doc["total"]:
                 raise HTTPException(404, "Image preview is unavailable")
         try:
-            with RENDER_LOCK, parsers.open_pages(store.file(document_id, doc["kind"]), doc["kind"]) as file:
+            with store.originals.materialize(document_id, doc["kind"]) as path, RENDER_LOCK, parsers.open_pages(path, doc["kind"]) as file:
                 if doc["kind"] == "pdf":
                     page = file[unit - 1]
                     scale = min(1.5, 1050 / max(page.rect.width, page.rect.height, 1))

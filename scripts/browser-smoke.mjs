@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { chromium } from 'playwright'
 
 const baseURL = process.env.DOCULENS_URL || 'http://127.0.0.1:8000'
+const backendURL = process.env.DOCULENS_API_URL || baseURL
 const record = process.argv.includes('--record')
 const base = path.resolve('docs/capture')
 const fixture = (filename) => path.resolve('samples/generated', filename)
@@ -15,6 +16,9 @@ const executable = process.env.BROWSER_BIN || [
 mkdirSync(base, { recursive: true })
 const browser = await chromium.launch({ executablePath: executable, headless: true })
 const context = await browser.newContext({ viewport: { width: 1280, height: 820 } })
+if (process.env.DOCULENS_TOKEN) {
+  await context.addInitScript((token) => sessionStorage.setItem('doculens-token', token), process.env.DOCULENS_TOKEN)
+}
 const page = await context.newPage()
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
@@ -51,15 +55,17 @@ async function title(text, duration = 2400) {
 }
 
 async function status(name) {
-  await page.waitForFunction(async (filename) => {
-    const response = await fetch('/api/documents?q=' + encodeURIComponent(filename))
+  await page.waitForFunction(async ({ filename, backend }) => {
+    const token = sessionStorage.getItem('doculens-token')
+    const headers = token ? { Authorization: 'Bearer ' + token } : {}
+    const response = await fetch(backend + '/api/documents?q=' + encodeURIComponent(filename), { headers })
     const document = (await response.json()).items?.[0]
     return document && !['queued', 'processing'].includes(document.status)
-  }, name, { timeout: 30_000 })
+  }, { filename: name, backend: backendURL }, { timeout: 90_000 })
 }
 
 try {
-  const health = await (await fetch(baseURL + '/api/health')).json()
+  const health = await (await fetch(backendURL + '/api/health')).json()
   assert.equal(health.database, 'postgresql')
   assert.equal(health.vector, 'pgvector')
   await page.goto(baseURL)

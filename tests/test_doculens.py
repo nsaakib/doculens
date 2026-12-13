@@ -211,3 +211,56 @@ def test_auth_and_cross_origin_boundary(tmp_path):
         assert client.get("/api/settings", headers=headers).status_code == 200
         assert client.post("/api/documents", headers=headers | {"Origin": "https://example.org"},
                            files={"files": ("x.csv", b"a,b")}).status_code == 403
+
+
+def test_vercel_origin_and_preflight(tmp_path, monkeypatch):
+    origin = "https://doculens.example"
+    monkeypatch.setenv("DOCULENS_ALLOWED_ORIGINS", origin)
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "api.example")
+    with TestClient(create_app(tmp_path / "cors", token="test-token"), base_url="https://api.example") as client:
+        preflight = client.options("/api/documents", headers={
+            "Origin": origin, "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        })
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == origin
+        response = client.post("/api/documents", headers={"Origin": origin, "Authorization": "Bearer test-token"},
+                               files={"files": ("invoice.csv", b"Invoice Number,Supplier\nDL-8,Northwind\n")})
+        assert response.status_code == 202
+        assert response.json()["items"][0]["status"] == "queued"
+        assert response.headers["access-control-allow-origin"] == origin
+        denied = client.post("/api/documents", headers={"Origin": "https://other.example", "Authorization": "Bearer test-token"},
+                             files={"files": ("invoice.csv", b"Invoice Number,Supplier\nDL-8,Northwind\n")})
+        assert denied.status_code == 403
+        assert "access-control-allow-origin" not in denied.headers
+
+
+def test_object_storage_survives_lost_local_cache(tmp_path, samples, monkeypatch):
+    import boto3
+    from moto import mock_aws
+
+    directory, _ = samples
+    monkeypatch.setenv("DOCULENS_S3_BUCKET", "doculens-test-originals")
+    monkeypatch.setenv("DOCULENS_S3_REGION", "us-east-1")
+    monkeypatch.setenv("DOCULENS_S3_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("DOCULENS_S3_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.delenv("DOCULENS_S3_ENDPOINT_URL", raising=False)
+    monkeypatch.setenv("DOCULENS_REQUIRE_OBJECT_STORAGE", "1")
+    with mock_aws():
+        s3 = boto3.client("s3", region_name="us-east-1")
+        s3.create_bucket(Bucket="doculens-test-originals")
+        app = create_app(tmp_path / "cloud", token="")
+        with TestClient(app) as client:
+            store = app.state.store
+            document_id = upload(client, directory, "invoice_1042.pdf")[0]["id"]
+            reference = f"doculens/{store.schema}/{document_id}.pdf"
+            assert s3.head_object(Bucket=store.originals.bucket, Key=reference)["ContentLength"] > 0
+            cache = store.file(document_id, "pdf")
+            cache.unlink()
+            drain(store)
+            assert first_invoice(client, document_id)["data"]["number"] == "DL-1042"
+            cache.unlink()
+            preview = client.get(f"/api/documents/{document_id}/sources/1/preview")
+            assert preview.headers["content-type"] == "image/png"
+            assert upload(client, directory, "invoice_1042.pdf")[0]["status"] == "duplicate"
+            assert s3.list_objects_v2(Bucket=store.originals.bucket)["KeyCount"] == 1

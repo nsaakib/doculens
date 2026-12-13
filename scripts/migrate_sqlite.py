@@ -20,6 +20,8 @@ TABLES = (
 
 
 def migrate(source, store):
+    if store.originals.client is not None:
+        raise ValueError("Import legacy SQLite workspaces into local disk storage")
     source_directory = Path(source).resolve()
     source_db = source_directory / "doculens.sqlite3"
     if not source_db.is_file():

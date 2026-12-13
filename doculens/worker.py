@@ -297,14 +297,14 @@ def run_one(store):
     job = claim(store)
     if not job:
         return False
-    path = store.file(job["document_id"], job["kind"])
     try:
         with heartbeat(store, job):
             if job["stage"] == "extract":
                 extract(store, job)
             else:
                 handler = {"inspect": inspect, "pages": read_pages, "sheets": read_sheets}[job["stage"]]
-                handler(store, job, path)
+                with store.originals.materialize(job["document_id"], job["kind"]) as path:
+                    handler(store, job, path)
     except LeaseLost:
         pass
     except Exception as exc:

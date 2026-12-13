@@ -7,6 +7,7 @@ DocuLens is a document intelligence workspace for invoice extraction, review, se
 | Source and setup | This repository |
 | Architecture and database design | [Architecture](docs/architecture.md) · [SQL schema](doculens/schema.sql) |
 | REST API | [API guide](docs/api.md) · interactive docs at /api/docs |
+| Cloud deployment | [Free Render backend and Vercel frontend](docs/deployment.md) |
 | Automated tests | [API and processing tests](tests/test_doculens.py) · [Browser smoke test](scripts/browser-smoke.mjs) |
 | Measured evaluation | [Evaluation report](docs/evaluation.md) · [Raw measurements](docs/evaluation-results.json) |
 | Recorded walkthrough | [Walkthrough MP4](docs/walkthrough.mp4) |

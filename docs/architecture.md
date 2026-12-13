@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
     UI["React dashboard"] --> API["FastAPI"]
-    API --> Files["Private file storage"]
+    API --> Files["Private disk or S3-compatible storage"]
     API --> DB[("PostgreSQL + pgvector · queue, results, audit, search")]
     DB --> I["Inspect upload"]
     I --> P["Page-range jobs · text or OCR"]
@@ -53,3 +53,5 @@ erDiagram
 | search_index | Full-text source and invoice entries with a GIN tsvector index and a pgvector HNSW cosine index |
 
 PostgreSQL holds the durable queue, extracted values, review history and search indexes. The semantic index stores 384-dimensional invoice-domain vectors. File paths contain generated IDs, source images are rendered on request, and the app is bound to loopback by default. For workers on multiple hosts, each worker needs access to the same original-file storage and PostgreSQL schema.
+
+On the free Render setup, originals are stored in a private S3-compatible bucket before a document job is queued. Workers and previews download originals on cache misses. The local cache can disappear when Render restarts because the database and original files remain external.

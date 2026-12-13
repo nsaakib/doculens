@@ -36,5 +36,6 @@ The PDF benchmark checks page coverage, invoice identity and grouping. Header an
 - All 8 automated tests passed. The suite covers file validation, digital PDF, image OCR, TIFF frames, multi-sheet XLSX, XLS, CSV, partial PDF and failed-job retry, durable lease recovery, financial rules, evidence-grounded LLM output, PDF–PDF and PDF–Excel comparison, correction history, search and API access control.
 - The browser smoke test passed on PostgreSQL and covered upload, source preview, correction, live comparison results, pgvector search, retry, both themes and mobile navigation.
 - The previous local demo was imported into PostgreSQL. All five uploaded documents, five invoices, thirteen jobs, one correction and one comparison were retained. The migrated comparison and semantic search were queried through the running API.
+- For the Render and Vercel changes, all 10 automated tests passed locally against PostgreSQL. Added coverage checks authorized cross-origin requests and recovery of an original PDF from simulated S3 after local cache deletion. The compiled dashboard also passed the Chrome workflow with the frontend and token-protected API on separate origins.
 
 Run python -m scripts.evaluate to reproduce the extraction and large-PDF measurements.

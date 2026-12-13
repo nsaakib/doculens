@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: doculens-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DOCULENS_TOKEN
+        generateValue: true
+      - key: DOCULENS_DATABASE_URL
+        sync: false
+      - key: DOCULENS_ALLOWED_ORIGINS
+        sync: false
+      - key: DOCULENS_REQUIRE_OBJECT_STORAGE
+        value: "1"
+      - key: DOCULENS_WORKERS
+        value: "1"
+      - key: DOCULENS_MAX_FILE_MB
+        value: "47"
+      - key: DOCULENS_S3_ENDPOINT_URL
+        sync: false
+      - key: DOCULENS_S3_REGION
+        sync: false
+      - key: DOCULENS_S3_BUCKET
+        sync: false
+      - key: DOCULENS_S3_ACCESS_KEY_ID
+        sync: false
+      - key: DOCULENS_S3_SECRET_ACCESS_KEY
+        sync: false
