@@ -95,6 +95,8 @@ def clean(key, value):
     if key in MONEY:
         return money(value)
     value = str(value).strip()
+    if key == "number":
+        value = value.lstrip("#:").strip()
     if not value or len(value) > 500 or value.casefold() in {"null", "none", "n/a", "unknown", "-", "—"}:
         return None
     if key == "date":
@@ -144,35 +146,68 @@ def stacked_label(line):
     return key if key in FIELDS else None  # column headings like "Description" are not invoice fields
 
 
+def columns(text):
+    return [piece.strip() for part in COLUMN_GAP.split(text.strip())
+            for piece in GLUED_LABEL.split(part) if piece.strip()]
+
+
 def segments(lines):
     """Split side-by-side PDF columns ("Supplier ...      Order Number 123") into separate lines.
 
-    Table headers and line-item rows keep their spacing so the table parser still sees them whole.
+    Yields (unit, text, columns left on the same source line). Table headers and rows with the
+    header's column count keep their spacing so the table parser still sees them whole. A row of labels over a row of values
+    ("Invoice Date:   Due Date:" above "03/20/2023   04/04/2023") is paired column by column.
     """
-    for unit, line in lines:
-        text = line.strip()
-        if not (COLUMN_GAP.search(text) or GLUED_LABEL.search(text)) or TABLE_HEADER.search(text) or LINE.match(text):
-            yield unit, line
+    lines = list(lines)
+    table_width, skip = None, set()
+    for index, (unit, line) in enumerate(lines):
+        if index in skip:
             continue
-        for part in COLUMN_GAP.split(text):
-            for piece in GLUED_LABEL.split(part):
-                if piece.strip():
-                    yield unit, piece.strip()
+        text = line.strip()
+        if TABLE_HEADER.search(text):
+            table_width = len(columns(text))
+            yield unit, line, 0
+            continue
+        if not (COLUMN_GAP.search(text) or GLUED_LABEL.search(text)) or LINE.match(text):
+            yield unit, line, 0
+            continue
+        parts = columns(text)
+        if table_width and len(parts) == table_width:
+            yield unit, line, 0
+            continue
+        if len(parts) > 1 and all(part.endswith(":") for part in parts):
+            following = next((j for j in range(index + 1, min(index + 4, len(lines))) if lines[j][1].strip()), None)
+            values = columns(lines[following][1]) if following is not None and lines[following][0] == unit else []
+            if len(values) == len(parts) and not any(value.endswith(":") for value in values):
+                for label, value in zip(parts, values):
+                    yield unit, f"{label} {value}", 0
+                skip.add(following)
+                continue
+        for position, part in enumerate(parts):
+            yield unit, part, len(parts) - position - 1
 
 
 def labelled(lines):
     """Yield (unit, line, field, raw value), pairing a label-only line with the value on the next line."""
     pending = None
-    for unit, line in segments(lines):
+    for unit, line, left in segments(lines):
         if not line.strip():
             yield unit, line, None, None  # OCR often leaves blank lines between a label and its value.
             continue
         whole_label = stacked_label(line)
         # "Date of Issue" or "Total Due" alone is a label; its value is on the next line.
         key, raw = (None, None) if whole_label else extract_label(line)
-        if key is None and pending and not whole_label and not TABLE_HEADER.search(line):
+        if key is None and pending and not whole_label and not TABLE_HEADER.search(line) and not looks_like_label(line):
             key, raw = pending, line.strip()
-        pending = whole_label if key is None else None
+            pending = None
+        elif key in MONEY and money(raw) is None and left == 1:
+            # "Tax 15% on $ 112.90      $ 16.94": the amount is the one column after the label.
+            # The label text still goes out so its currency ("Total EUR") is seen.
+            yield unit, line, key, raw
+            pending = key
+            continue
+        else:
+            pending = whole_label if key is None else None
         yield unit, line, key, raw
 
 
@@ -218,21 +253,80 @@ def page_groups(sources):
         yield group
 
 
+ITEM_KEYS = ("description", "quantity", "unit_price", "amount")
+
+
+def table_columns(line):
+    """Map each table heading to an item field; a "Total" column is the line amount when none is named."""
+    cells = columns(line)
+    header = [next((name for name in ITEM_KEYS if LABELS[name].fullmatch(cell)), None) for cell in cells]
+    if "amount" not in header:
+        totals = [index for index, cell in enumerate(cells) if header[index] is None and LABELS["total"].fullmatch(cell)]
+        if totals:
+            header[totals[-1]] = "amount"
+    return header
+
+
+def summary_row(description):
+    """'Total   1   278.61 ...' under a table is a summary, not an item."""
+    first = columns(description)[0] if description and description.strip() else ""
+    return key_for(first.rstrip(":")) in FIELDS
+
+
+def column_item(header, line):
+    """Read a table row by the header's columns, for tables with extra columns or units ("1.00 kg")."""
+    cells = columns(line)
+    if not header or len(cells) != len(header):
+        return None
+    item = dict.fromkeys(ITEM_KEYS)
+    for key, cell in zip(header, cells):
+        if key == "quantity":
+            number = re.match(r"-?\d[\d.,]*", cell)
+            item[key] = money(number[0]) if number else None
+        elif key:
+            item[key] = clean(key, cell)
+    if summary_row(item["description"]):
+        return None
+    return item if item["description"] and item["amount"] is not None else None
+
+
+def settle_subtotal(result, candidates):
+    """Section subtotals repeat the label; keep the one that adds up to the total."""
+    flag = "Conflicting subtotal values in the source"
+    if flag not in result["flags"] or result["total"] is None:
+        return
+    extra = sum(Decimal(result[key] or 0) for key in ("tax", "shipping")) - Decimal(result["discount"] or 0)
+    matches = {value: evidence for value, evidence in candidates
+               if abs(Decimal(value) + extra - Decimal(result["total"])) <= Decimal("0.01")}
+    if len(matches) == 1:
+        (value, evidence), = matches.items()
+        result["subtotal"] = value
+        result["evidence"]["subtotal"] = evidence
+        result["flags"] = [item for item in result["flags"] if item != flag]
+
+
 def from_lines(lines):
     result = invoice()
-    in_table = False
+    in_table, header, subtotals = False, None, []
     for unit, line, key, raw in labelled(lines):
         if TABLE_HEADER.search(line):
             in_table = True
+            header = table_columns(line)
             continue
-        if in_table and (match := LINE.match(line.strip())):
-            values = dict(zip(("description", "quantity", "unit_price", "amount"), match.groups()))
+        if in_table and (item := column_item(header, line)):  # the header's columns win when they fit
+            item["evidence"] = {"unit": unit, "quote": line}
+            result["line_items"].append(item)
+            continue
+        if in_table and (match := LINE.match(line.strip())) and not summary_row(match[1]):
+            values = dict(zip(ITEM_KEYS, match.groups()))
             item = {key: clean(key, value.strip(" |")) for key, value in values.items()}
             item["evidence"] = {"unit": unit, "quote": line}
             result["line_items"].append(item)
             continue
         if key and raw is not None:
             value = clean(key, raw)
+            if key == "subtotal" and value is not None:
+                subtotals.append((value, {"unit": unit, "quote": line}))
             if value is not None:
                 if result[key] is not None and result[key] != value:
                     result["flags"].append(f"Conflicting {key} values in the source")
@@ -241,14 +335,15 @@ def from_lines(lines):
                 elif f"Conflicting {key} values in the source" not in result["flags"]:
                     result[key] = value
                     result["evidence"][key] = {"unit": unit, "quote": line}
-            if key in MONEY:
-                in_table = False
+            if key in MONEY and value is not None and not (key == "subtotal" and header and any(header)):
+                in_table = False  # "Tax: 0.2%" under an item, or a section subtotal, does not end the table
             if key in MONEY and result["currency"] is None:
                 explicit = re.search(r"\b(?:USD|EUR|GBP|BDT|CAD|AUD|JPY|INR|CHF|CNY|AED|SGD)\b", raw, re.I)
                 symbol = next((code for char, code in {"€": "EUR", "£": "GBP", "৳": "BDT", "₹": "INR"}.items() if char in raw), None)
                 if explicit or symbol:
                     result["currency"] = explicit[0].upper() if explicit else symbol
                     result["evidence"]["currency"] = {"unit": unit, "quote": line}
+    settle_subtotal(result, subtotals)
     return result
 
 

@@ -406,6 +406,48 @@ def test_customer_after_glued_amount_and_attn_label():
     assert from_lines(lines)["customer"] == "iViveLabs Limited"
 
 
+ODOO_STYLE = [
+    "Invoice INV/2023/03/0008",
+    "Invoice Date:                    Due Date:                            Reference:",
+    "03/20/2023                        04/04/2023                     CUSTREF123",
+    " Description                                 Quantity       Unit Price     Disc.% Taxes          Amount",
+    "[17589684] Beeswax XL                         1.00 kg          42.00       0.00 15.00%          $ 42.00",
+    "                                                                     Subtotal $ 42.00",
+    "[LUX_TRF] Luxury Truffles                      15.00 g          10.00       0.00                $ 150.00",
+    "                                                                     Subtotal $ 150.00",
+    "                                                  Subtotal                              $ 192.00",
+    "                                           Tax 15% on $ 42.00                     $ 6.30",
+    "                                                  Total                                $ 198.30",
+]
+
+
+def test_column_tables_section_subtotals_and_label_rows():
+    result = from_lines([(1, line) for line in ODOO_STYLE])  # one page
+    assert result["date"] == "2023-03-20"  # label row above a value row
+    assert (result["subtotal"], result["tax"], result["total"]) == ("192.00", "6.30", "198.30")
+    assert result["flags"] == []
+    items = [(i["description"], i["quantity"], i["unit_price"], i["amount"]) for i in result["line_items"]]
+    assert items == [("[17589684] Beeswax XL", "1.00", "42.00", "42.00"),
+                     ("[LUX_TRF] Luxury Truffles", "15.00", "10.00", "150.00")]
+
+
+def test_table_summary_rows_and_inline_notes_are_not_items():
+    lines = ["Product   Title   Qty   Price   Tax(%)   Tax   Total",
+             "Memory cards   SanDisk 16 GB   1   278.61   14.50%   40.39   319.00",
+             "Tax: 0.2%",
+             "Service B   Cleaning   5   1.50   0%   0.00   7.50",
+             "Total   2   280.11   40.39   326.50"]
+    items = from_lines(list(enumerate(lines, 1)))["line_items"]
+    assert [(i["description"], i["amount"]) for i in items] == [("Memory cards", "319.00"), ("Service B", "7.50")]
+
+
+def test_ambiguous_summary_columns_are_left_alone():
+    # HT, TVA and TTC side by side: the rules must not guess which one is the total.
+    result = from_lines([(1, "Total facture        24.99          5.00            29.99"), (1, "Total EUR      ")])
+    assert result["total"] is None
+    assert from_lines([(1, "Total EUR                         34,73")])["total"] == "34.73"
+
+
 def test_llm_text_value_may_follow_a_digit_in_the_quote(llm):
     lines = [(1, "$4.11ATTN: iViveLabs Limited"), (1, "Total: 4.11")]
     llm(FakeProvider({"fields": {
