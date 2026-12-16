@@ -313,7 +313,26 @@ def settle_subtotal(result, candidates):
         result["flags"] = [item for item in result["flags"] if item != flag]
 
 
+WEBSITE = re.compile(r"(?i)\b(?:https?://)?(?:www\.)?([a-z0-9][a-z0-9-]{2,62})\.(?:com|net|org|io|co|biz|info|de|fr|nl|uk|in|bd|eu|us|ca|au)\b")
+SHARED_DOMAINS = {"gmail", "yahoo", "hotmail", "outlook", "example", "icloud", "aol", "live", "mail", "protonmail"}
+
+
+def domain_supplier(lines):
+    """Supplier name printed near the top that matches the document's own website ("Azure Interior" / azure-interior.com)."""
+    domains = {match[1].casefold().replace("-", "") for _, line in lines for match in WEBSITE.finditer(line)}
+    domains -= SHARED_DOMAINS
+    if not domains:
+        return None
+    top = [(unit, part) for unit, line in lines[:40] for part in columns(line)][:30]
+    for unit, part in top:
+        name = re.sub(r"[^a-z0-9]", "", part.casefold())
+        if len(name) >= 5 and len(part) <= 60 and not re.search(r"\d", part) and name in domains:
+            return part, {"unit": unit, "quote": part}
+    return None
+
+
 def from_lines(lines):
+    lines = list(lines)
     result = invoice()
     in_table, header, subtotals = False, None, []
     for unit, line, key, raw in labelled(lines):
@@ -352,6 +371,8 @@ def from_lines(lines):
                     result["currency"] = explicit[0].upper() if explicit else symbol
                     result["evidence"]["currency"] = {"unit": unit, "quote": line}
     settle_subtotal(result, subtotals)
+    if result["supplier"] is None and (found := domain_supplier(lines)):
+        result["supplier"], result["evidence"]["supplier"] = found
     return result
 
 

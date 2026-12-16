@@ -443,6 +443,14 @@ def test_table_summary_rows_and_inline_notes_are_not_items():
     assert [(i["description"], i["amount"]) for i in items] == [("Memory cards", "319.00"), ("Service B", "7.50")]
 
 
+def test_supplier_name_matching_the_documents_website():
+    lines = [(1, "                    Global Wholesaler"), (1, "Azure Interior"), (1, "4557 De Silva St"),
+             (1, "Invoice INV/7"), (1, "Total: 5.00"), (1, "(870)-931-0505 sales@example.com http://www.azure-interior.com")]
+    assert from_lines(lines)["supplier"] == "Azure Interior"  # not the tagline above it
+    # A free mail domain says nothing about who issued the invoice.
+    assert from_lines([(1, "Gmail Services"), (1, "Total: 5.00"), (1, "contact: shop@gmail.com")])["supplier"] is None
+
+
 def test_ambiguous_summary_columns_are_left_alone():
     # HT, TVA and TTC side by side: the rules must not guess which one is the total.
     result = from_lines([(1, "Total facture        24.99          5.00            29.99"), (1, "Total EUR      ")])
