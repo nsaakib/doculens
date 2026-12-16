@@ -422,7 +422,9 @@ ODOO_STYLE = [
 
 
 def test_column_tables_section_subtotals_and_label_rows():
-    result = from_lines([(1, line) for line in ODOO_STYLE])  # one page
+    groups = list(page_groups([{"unit": 1, "content": "\n".join(ODOO_STYLE)}]))  # the worker's path
+    assert len(groups) == 1 and groups[0] == [(1, line) for line in ODOO_STYLE]  # whole lines, not column pieces
+    result = from_lines(groups[0])
     assert result["date"] == "2023-03-20"  # label row above a value row
     assert (result["subtotal"], result["tax"], result["total"]) == ("192.00", "6.30", "198.30")
     assert result["flags"] == []

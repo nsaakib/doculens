@@ -154,7 +154,7 @@ def columns(text):
 def segments(lines):
     """Split side-by-side PDF columns ("Supplier ...      Order Number 123") into separate lines.
 
-    Yields (unit, text, columns left on the same source line). Table headers and rows with the
+    Yields (unit, text, columns left on the same source line, source line index). Table headers and rows with the
     header's column count keep their spacing so the table parser still sees them whole. A row of labels over a row of values
     ("Invoice Date:   Due Date:" above "03/20/2023   04/04/2023") is paired column by column.
     """
@@ -166,33 +166,39 @@ def segments(lines):
         text = line.strip()
         if TABLE_HEADER.search(text):
             table_width = len(columns(text))
-            yield unit, line, 0
+            yield unit, line, 0, index
             continue
         if not (COLUMN_GAP.search(text) or GLUED_LABEL.search(text)) or LINE.match(text):
-            yield unit, line, 0
+            yield unit, line, 0, index
             continue
         parts = columns(text)
         if table_width and len(parts) == table_width:
-            yield unit, line, 0
+            yield unit, line, 0, index
             continue
         if len(parts) > 1 and all(part.endswith(":") for part in parts):
             following = next((j for j in range(index + 1, min(index + 4, len(lines))) if lines[j][1].strip()), None)
             values = columns(lines[following][1]) if following is not None and lines[following][0] == unit else []
             if len(values) == len(parts) and not any(value.endswith(":") for value in values):
                 for label, value in zip(parts, values):
-                    yield unit, f"{label} {value}", 0
+                    yield unit, f"{label} {value}", 0, index
                 skip.add(following)
                 continue
         for position, part in enumerate(parts):
-            yield unit, part, len(parts) - position - 1
+            yield unit, part, len(parts) - position - 1, index
 
 
 def labelled(lines):
     """Yield (unit, line, field, raw value), pairing a label-only line with the value on the next line."""
+    for unit, line, key, raw, _ in labelled_lines(lines):
+        yield unit, line, key, raw
+
+
+def labelled_lines(lines):
+    """labelled(), plus the index of the source line each piece came from."""
     pending = None
-    for unit, line, left in segments(lines):
+    for unit, line, left, index in segments(lines):
         if not line.strip():
-            yield unit, line, None, None  # OCR often leaves blank lines between a label and its value.
+            yield unit, line, None, None, index  # OCR often leaves blank lines between a label and its value.
             continue
         whole_label = stacked_label(line)
         # "Date of Issue" or "Total Due" alone is a label; its value is on the next line.
@@ -203,12 +209,12 @@ def labelled(lines):
         elif key in MONEY and money(raw) is None and left == 1:
             # "Tax 15% on $ 112.90      $ 16.94": the amount is the one column after the label.
             # The label text still goes out so its currency ("Total EUR") is seen.
-            yield unit, line, key, raw
+            yield unit, line, key, raw, index
             pending = key
             continue
         else:
             pending = whole_label if key is None else None
-        yield unit, line, key, raw
+        yield unit, line, key, raw, index
 
 
 def looks_like_label(value):
@@ -229,28 +235,30 @@ def extract_label(line):
 
 
 def page_groups(sources):
-    group = []
-    number = None
-    def source_lines():
-        for source in sources:
-            if source["content"].strip():
-                for line in source["content"].splitlines():
-                    yield source["unit"], line
-    for unit, line, key, value in labelled(source_lines()):
-        if key == "number":
-            value = clean(key, value)
-            if number and value and number.casefold() != value.casefold():
-                trailing = []
-                # Headings and a label-only "Invoice No." line belong to the next invoice.
-                while group and (re.fullmatch(r"\s*(invoice|tax invoice|receipt)\s*", group[-1][1], re.I)
-                                 or stacked_label(group[-1][1]) == "number"):
-                    trailing.insert(0, group.pop())
-                yield group
-                group = trailing
-            number = value or number
-        group.append((unit, line))
-    if group:
-        yield group
+    """Split the source into one group of original lines per invoice number.
+
+    Groups hold whole source lines, not column pieces, so from_lines sees each line's layout.
+    """
+    lines = [(source["unit"], line) for source in sources if source["content"].strip()
+             for line in source["content"].splitlines()]
+    start, number = 0, None
+    for _, _, key, value, index in labelled_lines(lines):
+        if key != "number":
+            continue
+        value = clean(key, value)
+        if number and value and number.casefold() != value.casefold():
+            cut = index
+            # Blank lines, headings and a label-only "Invoice No." line belong to the next invoice.
+            while cut > start and (not lines[cut - 1][1].strip()
+                                   or re.fullmatch(r"\s*(invoice|tax invoice|receipt)\s*", lines[cut - 1][1], re.I)
+                                   or stacked_label(lines[cut - 1][1]) == "number"):
+                cut -= 1
+            if cut > start:
+                yield lines[start:cut]
+                start = cut
+        number = value or number
+    if start < len(lines):
+        yield lines[start:]
 
 
 ITEM_KEYS = ("description", "quantity", "unit_price", "amount")
