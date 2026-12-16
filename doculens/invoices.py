@@ -21,7 +21,7 @@ ALIASES = {
     "subtotal": r"sub[\s-]*total|net\s*(?:amount|total)?|total\s*before\s*tax|before\s*tax",
     "tax": r"(?:tax|vat|gst|sales\s*tax)(?:\s*\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?)?(?:\s*amount)?",
     "total": (r"(?:grand\s*|invoice\s*)?total(?:\s*amount)?(?:\s*due)?|amount\s*(?:due|paid|payable)"
-              r"|balance\s*due|total\s*payable"),
+              r"|balance\s*due|total\s*payable|total\s*for\s*this\s*invoice"),
     "currency": r"currency(?:\s*code)?",
     "discount": r"discount",
     "shipping": r"shipping|freight|delivery",
@@ -93,6 +93,7 @@ def clean(key, value):
     if not value or len(value) > 500 or value.casefold() in {"null", "none", "n/a", "unknown", "-", "—"}:
         return None
     if key == "date":
+        value = re.sub(r"\s+,", ",", value)
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.]+", value):
             value = value[:10]
         for pattern in ("%Y-%m-%d", "%Y/%m/%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y", "%b %d %Y",
@@ -122,6 +123,9 @@ def invoice():
 
 # Headings that look like labels but never introduce a value on the next line.
 BARE_HEADINGS = {"invoice", "receipt", "tax invoice"}
+# Labels that only count on a line of their own, such as "To:" above the customer.
+STACKED_ONLY = {"to": "customer"}
+COLUMN_GAP = re.compile(r"\s{3,}|\t+")
 
 
 def stacked_label(line):
@@ -129,13 +133,29 @@ def stacked_label(line):
     text = line.strip().rstrip(":").strip()
     if not text or text.casefold() in BARE_HEADINGS or len(text) > 40:
         return None
-    return key_for(text)
+    key = key_for(text) or STACKED_ONLY.get(text.casefold())
+    return key if key in FIELDS else None  # column headings like "Description" are not invoice fields
+
+
+def segments(lines):
+    """Split side-by-side PDF columns ("Supplier ...      Order Number 123") into separate lines.
+
+    Table headers and line-item rows keep their spacing so the table parser still sees them whole.
+    """
+    for unit, line in lines:
+        text = line.strip()
+        if not COLUMN_GAP.search(text) or TABLE_HEADER.search(text) or LINE.match(text):
+            yield unit, line
+            continue
+        for part in COLUMN_GAP.split(text):
+            if part.strip():
+                yield unit, part.strip()
 
 
 def labelled(lines):
     """Yield (unit, line, field, raw value), pairing a label-only line with the value on the next line."""
     pending = None
-    for unit, line in lines:
+    for unit, line in segments(lines):
         if not line.strip():
             yield unit, line, None, None  # OCR often leaves blank lines between a label and its value.
             continue
@@ -148,11 +168,16 @@ def labelled(lines):
         yield unit, line, key, raw
 
 
+def looks_like_label(value):
+    text = value.strip()
+    return text.endswith(":") or key_for(text.rstrip(":").strip()) is not None
+
+
 def extract_label(line):
     match = TEXT_LABEL.match(line)
     if match:
         key = key_for(match["label"])
-        if key:
+        if key and not looks_like_label(match["value"]):
             return key, match["value"]
     match = BARE_NUMBER.match(line)
     if match:

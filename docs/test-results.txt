@@ -1,57 +1,60 @@
 # DocuLens automated test results
-# 2026-12-16T08:17Z · Python 3.11.7 · PostgreSQL 16.2 + pgvector 0.6.2 · Tesseract 5.5.3 · embeddings: hash for pipeline tests, BAAI/bge-small-en-v1.5 for the semantic test
+# 2026-12-16T09:55Z · Python 3.11.7 · PostgreSQL 16.2 + pgvector 0.6.2 · Tesseract 5.5.3 · embeddings: hash for pipeline tests, BAAI/bge-small-en-v1.5 for the semantic test
 
 ============================= test session starts =============================
 platform win32 -- Python 3.11.7, pytest-9.2.0, pluggy-1.7.0 -- .venv\Scripts\python.exe
 rootdir: D:\assesment
 plugins: anyio-4.16.0
-collecting ... collected 34 items
+collecting ... collected 37 items
 
 tests/test_doculens.py::test_upload_pipeline_and_failures PASSED         [  2%]
 tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames PASSED          [  5%]
 tests/test_doculens.py::test_comparisons_corrections_and_search PASSED   [  8%]
-tests/test_doculens.py::test_worker_lease_reuses_saved_page PASSED       [ 11%]
-tests/test_doculens.py::test_partial_document_retries_only_unreadable_pages PASSED [ 14%]
-tests/test_doculens.py::test_financial_validation_and_unknown_values PASSED [ 17%]
-tests/test_doculens.py::test_llm_only_accepts_source_supported_values PASSED [ 20%]
-tests/test_doculens.py::test_auth_and_cross_origin_boundary PASSED       [ 23%]
-tests/test_doculens.py::test_vercel_origin_and_preflight PASSED          [ 26%]
-tests/test_doculens.py::test_object_storage_survives_lost_local_cache PASSED [ 29%]
-tests/test_intelligence.py::test_rules_read_each_layout[labelled-USD] PASSED [ 32%]
-tests/test_intelligence.py::test_rules_read_each_layout[european-EUR] PASSED [ 35%]
-tests/test_intelligence.py::test_rules_read_each_layout[stacked-USD] PASSED [ 38%]
-tests/test_intelligence.py::test_rules_read_each_layout[receipt-GBP] PASSED [ 41%]
-tests/test_intelligence.py::test_stacked_labels_survive_ocr_blank_lines PASSED [ 44%]
-tests/test_intelligence.py::test_unlabelled_heading_is_not_treated_as_a_value PASSED [ 47%]
-tests/test_intelligence.py::test_llm_fills_fields_rules_miss_and_scores_confidence PASSED [ 50%]
-tests/test_intelligence.py::test_llm_disagreement_is_low_confidence_and_flagged PASSED [ 52%]
-tests/test_intelligence.py::test_llm_retries_rate_limits_and_json_mode_refusal PASSED [ 55%]
-tests/test_intelligence.py::test_llm_outage_keeps_rule_values PASSED     [ 58%]
-tests/test_intelligence.py::test_llm_maps_unfamiliar_spreadsheet_headers PASSED [ 61%]
-tests/test_intelligence.py::test_spreadsheet_without_llm_does_not_guess_headers PASSED [ 64%]
-tests/test_intelligence.py::test_chunks_split_long_text_on_lines PASSED  [ 67%]
-tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model PASSED [ 70%]
-tests/test_intelligence.py::test_stale_embeddings_are_rebuilt_in_the_background PASSED [ 73%]
-tests/test_intelligence.py::test_search_modes_and_degraded_hybrid PASSED [ 76%]
-tests/test_intelligence.py::test_document_listing_filters_and_not_found PASSED [ 79%]
-tests/test_intelligence.py::test_correction_validation PASSED            [ 82%]
-tests/test_intelligence.py::test_health_ignores_internal_host_but_api_does_not PASSED [ 85%]
-tests/test_intelligence.py::test_rejects_bad_uploads PASSED              [ 88%]
-tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried PASSED [ 91%]
-tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy] PASSED  [ 94%]
-tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed] PASSED [ 97%]
-tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res] PASSED [100%]
+tests/test_doculens.py::test_worker_lease_reuses_saved_page PASSED       [ 10%]
+tests/test_doculens.py::test_partial_document_retries_only_unreadable_pages PASSED [ 13%]
+tests/test_doculens.py::test_financial_validation_and_unknown_values PASSED [ 16%]
+tests/test_doculens.py::test_llm_only_accepts_source_supported_values PASSED [ 18%]
+tests/test_doculens.py::test_auth_and_cross_origin_boundary PASSED       [ 21%]
+tests/test_doculens.py::test_vercel_origin_and_preflight PASSED          [ 24%]
+tests/test_doculens.py::test_object_storage_survives_lost_local_cache PASSED [ 27%]
+tests/test_intelligence.py::test_rules_read_each_layout[labelled-USD] PASSED [ 29%]
+tests/test_intelligence.py::test_rules_read_each_layout[european-EUR] PASSED [ 32%]
+tests/test_intelligence.py::test_rules_read_each_layout[stacked-USD] PASSED [ 35%]
+tests/test_intelligence.py::test_rules_read_each_layout[receipt-GBP] PASSED [ 37%]
+tests/test_intelligence.py::test_stacked_labels_survive_ocr_blank_lines PASSED [ 40%]
+tests/test_intelligence.py::test_unlabelled_heading_is_not_treated_as_a_value PASSED [ 43%]
+tests/test_intelligence.py::test_llm_fills_fields_rules_miss_and_scores_confidence PASSED [ 45%]
+tests/test_intelligence.py::test_llm_disagreement_is_low_confidence_and_flagged PASSED [ 48%]
+tests/test_intelligence.py::test_llm_retries_rate_limits_and_json_mode_refusal PASSED [ 51%]
+tests/test_intelligence.py::test_llm_outage_keeps_rule_values PASSED     [ 54%]
+tests/test_intelligence.py::test_llm_maps_unfamiliar_spreadsheet_headers PASSED [ 56%]
+tests/test_intelligence.py::test_spreadsheet_without_llm_does_not_guess_headers PASSED [ 59%]
+tests/test_intelligence.py::test_chunks_split_long_text_on_lines PASSED  [ 62%]
+tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model PASSED [ 64%]
+tests/test_intelligence.py::test_stale_embeddings_are_rebuilt_in_the_background PASSED [ 67%]
+tests/test_intelligence.py::test_search_modes_and_degraded_hybrid PASSED [ 70%]
+tests/test_intelligence.py::test_document_listing_filters_and_not_found PASSED [ 72%]
+tests/test_intelligence.py::test_correction_validation PASSED            [ 75%]
+tests/test_intelligence.py::test_health_ignores_internal_host_but_api_does_not PASSED [ 78%]
+tests/test_intelligence.py::test_rejects_bad_uploads PASSED              [ 81%]
+tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried PASSED [ 83%]
+tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy] PASSED  [ 86%]
+tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed] PASSED [ 89%]
+tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res] PASSED [ 91%]
+tests/test_intelligence.py::test_side_by_side_columns_are_read_separately PASSED [ 94%]
+tests/test_intelligence.py::test_label_is_never_taken_as_a_value PASSED  [ 97%]
+tests/test_intelligence.py::test_columns_do_not_break_line_item_tables PASSED [100%]
 
 ----------- generated xml file: docs\test-results.xml ------------
 ============================ slowest 10 durations =============================
-5.43s call     tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames
-4.87s call     tests/test_doculens.py::test_object_storage_survives_lost_local_cache
-2.60s call     tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model
-2.02s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy]
-1.58s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed]
-1.41s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res]
-1.11s call     tests/test_doculens.py::test_upload_pipeline_and_failures
-0.98s call     tests/test_doculens.py::test_comparisons_corrections_and_search
-0.94s call     tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried
-0.93s setup    tests/test_doculens.py::test_worker_lease_reuses_saved_page
-============================= 34 passed in 49.43s =============================
+8.56s call     tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames
+4.26s call     tests/test_doculens.py::test_object_storage_survives_lost_local_cache
+2.60s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy]
+2.50s call     tests/test_doculens.py::test_upload_pipeline_and_failures
+2.36s call     tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model
+1.74s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed]
+1.61s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res]
+1.18s call     tests/test_doculens.py::test_comparisons_corrections_and_search
+1.13s call     tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried
+1.01s setup    tests/test_doculens.py::test_upload_pipeline_and_failures
+============================= 37 passed in 56.08s =============================

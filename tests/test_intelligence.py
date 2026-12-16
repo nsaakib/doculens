@@ -361,3 +361,46 @@ def test_ocr_reads_degraded_scans(workspace, quality):
     data = client.get(f"/api/documents/{document}/invoices").json()["items"][0]["data"]
     assert data["number"] == "INV-640"
     assert float(data["total"]) == float(expected["total"])
+
+
+# --- Real-world layouts -----------------------------------------------------
+
+TWO_COLUMN = [
+    "                                          Invoice",
+    "                                                     Invoice Number         INV-3337",
+    "From:",
+    "Acme Web Studio                                      Order Number          12345",
+    "Suite 5A-1204                                        Invoice Date            January 25, 2016",
+    "123 Somewhere Street                                 Due Date               January 31, 2016",
+    "To:",
+    "Test Business",
+    "                                                     Sub Total                  $85.00",
+    "                                                     Tax                    $8.50",
+    "                                                     Total                  $93.50",
+]
+
+
+def test_side_by_side_columns_are_read_separately():
+    lines = list(enumerate(TWO_COLUMN, 1))
+    groups = list(page_groups([{"unit": 1, "content": "\n".join(TWO_COLUMN)}]))
+    assert len(groups) == 1
+    result = from_lines(lines)
+    assert result["number"] == "INV-3337"
+    assert result["supplier"] == "Acme Web Studio"  # not "... Order Number 12345"
+    assert result["customer"] == "Test Business"
+    assert result["date"] == "2016-01-25"  # the due date is not the invoice date
+    assert (result["subtotal"], result["tax"], result["total"]) == ("85.00", "8.50", "93.50")
+    assert result["currency"] is None  # "$" alone does not identify the currency
+
+
+def test_label_is_never_taken_as_a_value():
+    lines = list(enumerate(["Bill to Address:", "Invoice Date:      August 3 , 2014", "Customer: Supplier"], 1))
+    result = from_lines(lines)
+    assert result["customer"] is None
+    assert result["date"] == "2014-08-03"
+
+
+def test_columns_do_not_break_line_item_tables():
+    lines = list(enumerate(["Description   Quantity   Unit Price   Amount", "Window cleaning   2   75.00   150.00"], 1))
+    item = from_lines(lines)["line_items"][0]
+    assert (item["description"], item["quantity"], item["amount"]) == ("Window cleaning", "2", "150.00")
