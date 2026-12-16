@@ -1,9 +1,9 @@
 # DocuLens automated test results
-# 2026-12-16T10:06Z · Python 3.11.7 · PostgreSQL 16.2 + pgvector 0.6.2 · Tesseract 5.5.3 · embeddings: hash for pipeline tests, BAAI/bge-small-en-v1.5 for the semantic test
+# 2026-12-16T10:09Z · Python 3.11.7 · PostgreSQL 16.2 + pgvector 0.6.2 · Tesseract 5.5.3 · embeddings: hash for pipeline tests, BAAI/bge-small-en-v1.5 for the semantic test
 
 ============================= test session starts =============================
 platform win32 -- Python 3.11.7, pytest-9.2.0, pluggy-1.7.0 -- .venv\Scripts\python.exe
-rootdir: d:\assesment
+rootdir: D:\assesment
 plugins: anyio-4.16.0
 collecting ... collected 38 items
 
@@ -33,7 +33,6 @@ tests/test_intelligence.py::test_chunks_split_long_text_on_lines PASSED  [ 60%]
 tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model PASSED [ 63%]
 tests/test_intelligence.py::test_stale_embeddings_are_rebuilt_in_the_background PASSED [ 65%]
 tests/test_intelligence.py::test_search_modes_and_degraded_hybrid PASSED [ 68%]
-tests/test_intelligence.py::test_search_modes_and_degraded_hybrid ERROR  [ 68%]
 tests/test_intelligence.py::test_document_listing_filters_and_not_found PASSED [ 71%]
 tests/test_intelligence.py::test_correction_validation PASSED            [ 73%]
 tests/test_intelligence.py::test_health_ignores_internal_host_but_api_does_not PASSED [ 76%]
@@ -47,90 +46,16 @@ tests/test_intelligence.py::test_label_is_never_taken_as_a_value PASSED  [ 94%]
 tests/test_intelligence.py::test_columns_do_not_break_line_item_tables PASSED [ 97%]
 tests/test_intelligence.py::test_reprocess_applies_current_rules_and_keeps_corrections PASSED [100%]
 
-=================================== ERRORS ====================================
-_________ ERROR at teardown of test_search_modes_and_degraded_hybrid __________
-
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000012D1FEB5510>
-
-    @pytest.fixture(autouse=True)
-    def database_schema(monkeypatch):
-        schema = "doculens_test_" + new_id()
-        monkeypatch.setenv("DOCULENS_DB_SCHEMA", schema)
-        yield
->       drop_test_schema(schema)
-
-tests\test_intelligence.py:25: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-doculens\store.py:362: in drop_test_schema
-    with connect(database_url(), connect_timeout=5) as conn:
-         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-
-cls = <class 'psycopg.Connection'>
-conninfo = 'user=doculens dbname=doculens host=127.0.0.1 port=5433 connect_timeout=5 hostaddr=127.0.0.1'
-autocommit = False, prepare_threshold = 5, context = None, row_factory = None
-cursor_factory = None, kwargs = {'connect_timeout': 5}
-
-    @classmethod
-    def connect(
-        cls,
-        conninfo: str = "",
-        *,
-        autocommit: bool = False,
-        prepare_threshold: int | None = 5,
-        context: AdaptContext | None = None,
-        row_factory: RowFactory[Row] | None = None,
-        cursor_factory: type[Cursor[Row]] | None = None,
-        **kwargs: ConnParam,
-    ) -> Self:
-        """
-        Connect to a database server and return a new `Connection` instance.
-        """
-    
-        params = cls._get_connection_params(conninfo, **kwargs)
-        timeout = timeout_from_conninfo(params)
-        rv = None
-        attempts = conninfo_attempts(params)
-        conn_errors: list[tuple[e.Error, str]] = []
-        for attempt in attempts:
-            tdescr = (attempt.get("host"), attempt.get("port"), attempt.get("hostaddr"))
-            descr = "host: %r, port: %r, hostaddr: %r" % tdescr
-            logger.debug("connection attempt: %s", descr)
-            try:
-                conninfo = make_conninfo("", **attempt)
-                rv = cls._connect_attempt(conninfo, timeout=timeout)
-            except e._WaitTimeout:
-                tex = e.ConnectionTimeout("connection timeout expired")
-                logger.debug("connection failed: %s: %s", descr, str(tex))
-                conn_errors.append((tex, descr))
-            except e.Error as ex:
-                logger.debug("connection failed: %s: %s", descr, str(ex))
-                conn_errors.append((ex, descr))
-            except e._NO_TRACEBACK as ex:
-                raise ex.with_traceback(None)
-            else:
-                logger.debug("connection succeeded: %s", descr)
-                break
-    
-        if not rv:
-            last_ex = conn_errors[-1][0]
-            if len(conn_errors) == 1:
->               raise last_ex.with_traceback(None)
-E               psycopg.errors.ConnectionTimeout: connection timeout expired
-
-.venv\Lib\site-packages\psycopg\connection.py:126: ConnectionTimeout
------------ generated xml file: d:\assesment\docs\test-results.xml ------------
+----------- generated xml file: docs\test-results.xml ------------
 ============================ slowest 10 durations =============================
-14.65s setup    tests/test_intelligence.py::test_correction_validation
-9.37s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed]
-8.64s call     tests/test_intelligence.py::test_document_listing_filters_and_not_found
-8.26s call     tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames
-7.85s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res]
-7.68s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy]
-5.90s teardown tests/test_intelligence.py::test_search_modes_and_degraded_hybrid
-5.21s call     tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model
-4.39s call     tests/test_intelligence.py::test_correction_validation
-4.15s call     tests/test_doculens.py::test_object_storage_survives_lost_local_cache
-=========================== short test summary info ===========================
-ERROR tests/test_intelligence.py::test_search_modes_and_degraded_hybrid - psy...
-=================== 38 passed, 1 error in 143.09s (0:02:23) ===================
+6.07s call     tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames
+4.31s call     tests/test_doculens.py::test_object_storage_survives_lost_local_cache
+3.17s call     tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model
+2.72s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy]
+2.71s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res]
+2.15s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed]
+1.21s call     tests/test_doculens.py::test_upload_pipeline_and_failures
+1.18s call     tests/test_doculens.py::test_comparisons_corrections_and_search
+1.07s call     tests/test_intelligence.py::test_reprocess_applies_current_rules_and_keeps_corrections
+1.04s setup    tests/test_doculens.py::test_comparisons_corrections_and_search
+============================= 38 passed in 55.17s =============================
