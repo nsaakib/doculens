@@ -232,3 +232,8 @@ select, .invoice-field input, .line-items input, .edit-footer input, .unlock inp
   .review-banner { flex-wrap: wrap; }
   .comparison-summary { grid-template-columns: repeat(2, 1fr); }
 }
+.confidence { justify-self: start; font-size: 10.5px; font-weight: 620; padding: 2px 7px; border-radius: 10px; text-transform: capitalize; }
+.confidence.high { background: var(--mint); color: var(--mint-ink); }
+.confidence.medium { background: var(--blue); color: var(--blue-ink); }
+.confidence.low { background: var(--rose); color: var(--rose-ink); }
+.confidence.manual { background: var(--lavender); color: var(--lavender-ink); }

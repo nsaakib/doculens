@@ -28,6 +28,12 @@ const fileTypes = '.pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv'
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '') + '/api'
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
   .format(new Date(value.replace(' ', 'T') + (/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? '' : 'Z'))) : '—'
+const confidenceHint = {
+  high: 'Rules and the LLM extracted the same value from the source',
+  medium: 'One extractor found this value in the source',
+  low: 'Extractors disagree. Check the source.',
+  manual: 'Corrected by a reviewer',
+}
 const fieldLabel = (field) => fields.find(([key]) => key === field)?.[1] ?? field.replaceAll('_', ' ')
 const authHeaders = () => {
   const token = sessionStorage.getItem('doculens-token')
@@ -315,6 +321,7 @@ function InvoiceEditor({ record, onUnit, saved }) {
         <label htmlFor={'field-' + key}>{label}</label>
         {edit ? <input id={'field-' + key} value={values[key] ?? ''} onChange={(event) => setValues({ ...values, [key]: event.target.value })} />
           : <strong>{data[key] ?? '—'}</strong>}
+        {!edit && data.confidence?.[key] && <span className={'confidence ' + data.confidence[key]} title={confidenceHint[data.confidence[key]]}>{data.confidence[key]} confidence</span>}
         {data.evidence[key]?.unit && <button type="button" className="source-link" onClick={() => onUnit(data.evidence[key].unit)} title={data.evidence[key].quote}>
           <ScanText size={13}/>{data.evidence[key].manual ? 'Original source' : 'Source'}</button>}
       </div>)}</div>
@@ -386,7 +393,7 @@ function DocumentDetail({ selection, close, refresh, changed, retry }) {
 function SearchPage({ initial, open }) {
   const [query, setQuery] = useState(initial)
   const [executed, setExecuted] = useState(initial)
-  const [mode, setMode] = useState('keyword')
+  const [mode, setMode] = useState('hybrid')
   const [kind, setKind] = useState('')
   const result = useLoad(executed ? '/search?' + new URLSearchParams({ q: executed, mode, kind }) : null)
   return <>
@@ -394,11 +401,12 @@ function SearchPage({ initial, open }) {
     <section className="panel search-panel">
       <form className="toolbar" onSubmit={(event) => { event.preventDefault(); setExecuted(query.trim()) }}>
         <label className="search-input grow"><Search size={18}/><input aria-label="Query" maxLength={200} placeholder="Invoice number, supplier, or subject…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <select aria-label="Search mode" value={mode} onChange={(event) => setMode(event.target.value)}><option value="keyword">Keyword</option><option value="semantic">Semantic</option></select>
+        <select aria-label="Search mode" value={mode} onChange={(event) => setMode(event.target.value)}><option value="hybrid">Hybrid</option><option value="keyword">Keyword</option><option value="semantic">Semantic</option></select>
         <select aria-label="Search format" value={kind} onChange={(event) => setKind(event.target.value)}><option value="">All formats</option>{['pdf', 'xlsx', 'xls', 'csv', 'jpg', 'png', 'tiff'].map((value) => <option key={value}>{value}</option>)}</select>
         <button className="button primary"><Search size={16}/>Search</button>
       </form>
       <ErrorText error={result.error} />
+      {result.data?.degraded && <p className="secondary">Semantic model unavailable. Showing keyword matches.</p>}
       {result.data?.items.length ? <ul className="search-results">{result.data.items.map((item, index) => <li key={index}>
         <FileIcon kind={item.kind}/><div><button className="file-cell" onClick={() => open(item.document_id, item.invoice_id, item.unit)}>{item.name}</button>
           <p>{item.excerpt}</p></div><Badge status={item.status}/></li>)}</ul> : <Empty icon={Search} title={result.loading ? 'Searching…' : executed ? 'No results found' : 'Search your workspace'}
@@ -467,7 +475,8 @@ function SettingsPage({ theme, setTheme }) {
     </section>
     <section className="panel settings-panel"><PanelHeading title="Processing and access" /><ErrorText error={result.error} />
       {result.data && [['Database', result.data.database], ['OCR engine', result.data.ocr ? 'Tesseract available' : 'Tesseract unavailable'],
-        ['Invoice extraction', result.data.ai ? 'Rules + configured LLM' : 'Local rules'], ['Maximum file size', result.data.max_file_mb + ' MiB'],
+        ['Invoice extraction', result.data.ai ? 'Rules + LLM (' + result.data.ai_model + ')' : 'Local rules (no LLM configured)'],
+        ['Semantic search', result.data.embeddings.backend + ' · ' + result.data.embeddings.model + (result.data.pending_embeddings ? ' · ' + result.data.pending_embeddings + ' passages indexing' : '')], ['Maximum file size', result.data.max_file_mb + ' MiB'],
         ['PDF page limit', result.data.max_pages.toLocaleString()], ['Workspace access', result.data.auth ? 'Access token required' : 'Local workspace']].map(([label, value]) =>
         <div className="settings-row" key={label}><strong>{label}</strong><span>{value}</span></div>)}
     </section></>

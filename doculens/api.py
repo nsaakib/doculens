@@ -17,11 +17,12 @@ from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import parsers
-from .invoices import FIELDS, ai_enabled, clean, identity
+from . import embeddings, parsers
+from .embeddings import EmbeddingUnavailable
+from .invoices import FIELDS, ai_enabled, ai_model, clean, identity
 from .store import (DOCUMENT_SELECT, Store, add_event, document_record, encode, index,
-                    invoice_record, invoice_text, new_id, read_comparison, reconcile_validation,
-                    refresh_comparisons, save_comparison, search)
+                    invoice_record, invoice_text, new_id, pending_embeddings, read_comparison,
+                    reconcile_validation, refresh_comparisons, save_comparison, search)
 from .worker import schedule
 
 
@@ -45,6 +46,16 @@ class Correction(BaseModel):
 class Comparison(BaseModel):
     left: list[uuid.UUID] = Field(min_length=1, max_length=20)
     right: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+class HealthAwareTrustedHost(TrustedHostMiddleware):
+    """Platform health probes may use internal host names; everything else is host-checked."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/api/health":
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
 
 def exists(conn, document_id):
@@ -75,7 +86,7 @@ def create_app(data_dir=None, token=None, *, schema=None):
     allowed_hosts.extend(host.strip() for host in os.getenv("DOCULENS_ALLOWED_HOSTS", "").split(",") if host.strip())
     if hostname := os.getenv("RENDER_EXTERNAL_HOSTNAME"):
         allowed_hosts.append(hostname)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts, www_redirect=False)
+    app.add_middleware(HealthAwareTrustedHost, allowed_hosts=allowed_hosts, www_redirect=False)
 
     @app.middleware("http")
     async def protect(request, call_next):
@@ -112,8 +123,14 @@ def create_app(data_dir=None, token=None, *, schema=None):
 
     @app.get("/api/settings")
     def settings(request: Request):
-        return {"ocr": bool(parsers.ocr_command()), "ai": ai_enabled(), "max_pages": parsers.MAX_PAGES,
-                "max_file_mb": max_file_mb, "auth": bool(access_token), "database": "PostgreSQL + pgvector"}
+        with request.app.state.store.session() as conn:
+            try:
+                pending = pending_embeddings(conn)
+            except EmbeddingUnavailable:
+                pending = None
+        return {"ocr": bool(parsers.ocr_command()), "ai": ai_enabled(), "ai_model": ai_model(), "max_pages": parsers.MAX_PAGES,
+                "max_file_mb": max_file_mb, "auth": bool(access_token), "database": "PostgreSQL + pgvector",
+                "embeddings": embeddings.describe(), "pending_embeddings": pending}
 
     @app.post("/api/documents", status_code=202)
     def upload(request: Request, files: Annotated[list[UploadFile], File()]):
@@ -308,6 +325,7 @@ def create_app(data_dir=None, token=None, *, schema=None):
                 else:
                     data[field] = corrected_value(field, value)
                     data["evidence"][field] = dict(data["evidence"].get(field, {}), manual=True)
+                    data.setdefault("confidence", {})[field] = "manual"
             data["flags"] = [flag for flag in data["flags"] if not any(
                 flag.startswith((f"Conflicting {field} ", f"AI and source rules disagree on {field}"))
                 for field in body.values
@@ -345,10 +363,19 @@ def create_app(data_dir=None, token=None, *, schema=None):
         return {"id": document_id, "status": "queued"}
 
     @app.get("/api/search")
-    def find(request: Request, q: Annotated[str, Query(min_length=1, max_length=200)], mode: Literal["keyword", "semantic"] = "keyword",
-             status: str = "", kind: str = ""):
+    def find(request: Request, q: Annotated[str, Query(min_length=1, max_length=200)],
+             mode: Literal["keyword", "semantic", "hybrid"] = "hybrid", status: str = "", kind: str = "",
+             limit: PageSize = 50):
+        filters = {"status": status, "kind": kind}
         with request.app.state.store.session() as conn:
-            return {"items": search(conn, q, mode, {"status": status, "kind": kind})}
+            try:
+                return {"mode": mode, "items": search(conn, q, mode, filters, limit)}
+            except EmbeddingUnavailable as exc:
+                if mode == "semantic":
+                    raise HTTPException(503, f"Semantic search is unavailable: {exc}") from exc
+        # Hybrid degrades to keyword ranking when the embedding model is unavailable.
+        with request.app.state.store.session() as conn:
+            return {"mode": "keyword", "degraded": True, "items": search(conn, q, "keyword", filters, limit)}
 
     @app.post("/api/comparisons", status_code=201)
     def compare(request: Request, body: Comparison):

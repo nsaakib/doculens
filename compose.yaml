@@ -29,6 +29,7 @@ services:
       DOCULENS_LLM_MODEL: "${DOCULENS_LLM_MODEL:-}"
       DOCULENS_LLM_BASE_URL: "${DOCULENS_LLM_BASE_URL:-https://api.openai.com/v1}"
       DOCULENS_LLM_KEY: "${DOCULENS_LLM_KEY:-}"
+      DOCULENS_EMBEDDINGS: "${DOCULENS_EMBEDDINGS:-local}"
     volumes:
       - doculens_data:/data
 volumes:

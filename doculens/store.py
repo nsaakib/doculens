@@ -6,11 +6,11 @@ from pathlib import Path
 import re
 from uuid import uuid4
 
-from psycopg import connect, sql
+from psycopg import connect, errors, sql
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from .embeddings import vector_text
+from . import embeddings
 from .invoices import differences, validate
 from .storage import OriginalFiles
 
@@ -47,10 +47,61 @@ def unpack(row, *fields):
     return record
 
 
+CHUNK_CHARS = 900
+
+
+def chunks(text, size=CHUNK_CHARS):
+    """Split text on line boundaries into passages that fit the embedding model."""
+    parts, current = [], ""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        while len(line) > size:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(line[:size])
+            line = line[size:]
+        if current and len(current) + len(line) + 1 > size:
+            parts.append(current)
+            current = ""
+        current = f"{current}\n{line}" if current else line
+    if current:
+        parts.append(current)
+    return parts
+
+
 def index(conn, document_id, unit, invoice_id, text):
-    text = text.replace("\0", "")
-    conn.execute("INSERT INTO search_index(document_id,unit,invoice_id,content,embedding) VALUES(%s,%s,%s,%s,%s::vector)",
-                 (document_id, unit, invoice_id, text, vector_text(text)))
+    """Add searchable passages. Workers attach embeddings outside write locks."""
+    passages = chunks(text.replace("\0", ""))
+    if not passages:
+        return
+    with conn.cursor() as cursor:
+        cursor.executemany("INSERT INTO search_index(document_id,unit,invoice_id,content) VALUES(%s,%s,%s,%s)",
+                           [(document_id, unit, invoice_id, passage) for passage in passages])
+
+
+def embed_pending(store, batch=32):
+    """Embed passages that have no vector for the configured model. Returns True if work was done."""
+    model = embeddings.model_id()
+    with store.session() as conn:
+        rows = conn.execute(
+            """SELECT id,content FROM search_index WHERE embedding_model IS DISTINCT FROM %s
+               ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED""", (model, batch),
+        ).fetchall()
+        if not rows:
+            return False
+        vectors = embeddings.embed_passages([row["content"] for row in rows])
+        with conn.cursor() as cursor:
+            cursor.executemany("UPDATE search_index SET embedding=%s::vector,embedding_model=%s WHERE id=%s",
+                               [(vector, model, row["id"]) for vector, row in zip(vectors, rows)])
+    return True
+
+
+def pending_embeddings(conn):
+    return conn.execute("SELECT count(*) FROM search_index WHERE embedding_model IS DISTINCT FROM %s",
+                        (embeddings.model_id(),)).fetchone()[0]
 
 
 def invoice_text(data):
@@ -149,10 +200,13 @@ def reconcile_validation(conn, document_ids=(), identities=()):
         )
 
 
-def search(conn, query, mode, filters, limit=50):
-    tokens = re.findall(r"[^\W_]+", query.casefold())[:24]
-    if not tokens:
-        return []
+SEARCH_COLUMNS = """
+    SELECT s.document_id,s.unit,s.invoice_id,d.name,d.kind,d.status,left(s.content, 300) AS excerpt, {score} AS score
+    FROM search_index s JOIN documents d ON d.id=s.document_id WHERE
+"""
+
+
+def _filters(filters):
     clauses, args = [], []
     if filters.get("status"):
         clauses.append("d.status=%s")
@@ -160,26 +214,72 @@ def search(conn, query, mode, filters, limit=50):
     if filters.get("kind"):
         clauses.append("d.kind=%s")
         args.append(filters["kind"])
-    columns = """
-        SELECT s.document_id,s.unit,s.invoice_id,d.name,d.kind,d.status,
-               left(s.content, 300) AS excerpt
-        FROM search_index s JOIN documents d ON d.id=s.document_id WHERE
-    """
+    return clauses, args
+
+
+def _distinct(rows, limit):
+    """Keep the best passage for each document unit and invoice."""
+    results, seen = [], set()
+    for row in rows:
+        key = (row["document_id"], row["unit"], row["invoice_id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(dict(row))
+        if len(results) == limit:
+            break
+    return results
+
+
+def keyword_search(conn, query, filters, limit=50):
+    tokens = re.findall(r"[^\W_]+", query.casefold())[:24]
+    if not tokens:
+        return []
+    clauses, args = _filters(filters)
+    query_text = " ".join(tokens)
+    statement = (SEARCH_COLUMNS.format(score="ts_rank(s.tokens, plainto_tsquery('simple', %s))")
+                 + " AND ".join(["s.tokens @@ plainto_tsquery('simple', %s)", *clauses])
+                 + " ORDER BY score DESC, s.document_id, s.unit LIMIT %s")
+    return _distinct(conn.execute(statement, (query_text, query_text, *args, limit * 4)), limit)
+
+
+def semantic_search(conn, query, filters, limit=50):
+    if not query.strip():
+        return []
+    vector = embeddings.embed_query(query)
+    clauses, args = _filters(filters)
+    # A wider HNSW candidate list keeps filtered queries from returning too few rows.
+    conn.execute("SET LOCAL hnsw.ef_search = 200")
+    try:
+        with conn.transaction():  # Iterative scans need pgvector 0.8 or newer.
+            conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+    except errors.Error:
+        pass
+    statement = (SEARCH_COLUMNS.format(score="1 - (s.embedding <=> %s::vector)")
+                 + " AND ".join(["s.embedding_model=%s", *clauses])
+                 + " ORDER BY s.embedding <=> %s::vector LIMIT %s")
+    rows = conn.execute(statement, (vector, embeddings.model_id(), *args, vector, limit * 4)).fetchall()
+    threshold = 1 - embeddings.max_distance()
+    if rows and embeddings.margin() is not None:
+        # Keep results close to the best match: absolute distances drift between queries.
+        threshold = max(threshold, rows[0]["score"] - embeddings.margin())
+    return _distinct((row for row in rows if row["score"] >= threshold), limit)
+
+
+def search(conn, query, mode, filters, limit=50):
+    if mode == "keyword":
+        return keyword_search(conn, query, filters, limit)
     if mode == "semantic":
-        embedding = vector_text(query)
-        # The distance expression in ORDER BY stays indexable by pgvector HNSW.
-        clauses.append("s.embedding <=> %s::vector < 0.76")
-        args.append(embedding)
-        ordering = "s.embedding <=> %s::vector"
-        args.append(embedding)
-    else:
-        query_text = " ".join(tokens)
-        clauses.append("s.tokens @@ plainto_tsquery('simple', %s)")
-        args.append(query_text)
-        ordering = "ts_rank(s.tokens, plainto_tsquery('simple', %s)) DESC, s.document_id, s.unit"
-        args.append(query_text)
-    statement = columns + " AND ".join(clauses) + " ORDER BY " + ordering + " LIMIT %s"
-    return [dict(row) for row in conn.execute(statement, (*args, limit))]
+        return semantic_search(conn, query, filters, limit)
+    # Hybrid: reciprocal rank fusion of keyword and semantic rankings.
+    fused, rows = defaultdict(float), {}
+    for ranking in (keyword_search(conn, query, filters, limit), semantic_search(conn, query, filters, limit)):
+        for rank, row in enumerate(ranking, 1):
+            key = (row["document_id"], row["unit"], row["invoice_id"])
+            fused[key] += 1 / (60 + rank)
+            rows.setdefault(key, row)
+    ordered = sorted(fused, key=fused.get, reverse=True)[:limit]
+    return [rows[key] | {"score": round(fused[key], 6)} for key in ordered]
 
 
 def verify(conn, left_ids, right_ids):

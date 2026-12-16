@@ -5,19 +5,23 @@ import json
 import os
 from pathlib import Path
 import re
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
 FIELDS = ("number", "date", "supplier", "customer", "subtotal", "tax", "total", "currency", "discount", "shipping")
 MONEY = {"subtotal", "tax", "total", "discount", "shipping", "quantity", "unit_price", "amount"}
 ALIASES = {
-    "number": r"invoice\s*(?:no\.?|number|#|id)|receipt\s*(?:no\.?|number|#|id)|invoice$|receipt$",
-    "date": r"(?:invoice\s*|receipt\s*)?date|issued(?:\s*on)?",
-    "supplier": r"supplier(?:\s*name)?|vendor(?:\s*name)?|seller|from|merchant",
-    "customer": r"customer(?:\s*name)?|bill(?:ed)?\s*to|buyer|client",
-    "subtotal": r"sub[\s-]*total|net\s*(?:amount|total)|before\s*tax",
-    "tax": r"tax(?:\s*amount)?|vat(?:\s*amount)?|gst",
-    "total": r"(?:grand\s*)?total(?:\s*amount)?|amount\s*(?:due|paid)|balance\s*due",
+    "number": (r"(?:tax\s*)?invoice\s*(?:no\.?|number|#|id|ref(?:erence)?)|receipt\s*(?:no\.?|number|#|id)"
+               r"|bill\s*(?:no\.?|number|#)|invoice$|receipt$"),
+    "date": r"(?:invoice\s*|receipt\s*|bill\s*|issue\s*)?date(?:\s*of\s*issue)?|dated|issued(?:\s*on)?",
+    "supplier": r"supplier(?:\s*name)?|vendor(?:\s*name)?|seller|from|merchant|sold\s*by|issued\s*by",
+    "customer": r"customer(?:\s*name)?|bill(?:ed)?\s*to|invoice\s*to|sold\s*to|buyer|client",
+    "subtotal": r"sub[\s-]*total|net\s*(?:amount|total)?|total\s*before\s*tax|before\s*tax",
+    "tax": r"(?:tax|vat|gst|sales\s*tax)(?:\s*\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?)?(?:\s*amount)?",
+    "total": (r"(?:grand\s*|invoice\s*)?total(?:\s*amount)?(?:\s*due)?|amount\s*(?:due|paid|payable)"
+              r"|balance\s*due|total\s*payable"),
     "currency": r"currency(?:\s*code)?",
     "discount": r"discount",
     "shipping": r"shipping|freight|delivery",
@@ -91,7 +95,8 @@ def clean(key, value):
     if key == "date":
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.]+", value):
             value = value[:10]
-        for pattern in ("%Y-%m-%d", "%Y/%m/%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y"):
+        for pattern in ("%Y-%m-%d", "%Y/%m/%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y", "%b %d %Y",
+                        "%d-%b-%Y", "%d.%m.%Y"):
             try:
                 return datetime.strptime(value, pattern).date().isoformat()
             except ValueError:
@@ -112,7 +117,35 @@ def clean(key, value):
 
 
 def invoice():
-    return dict.fromkeys(FIELDS) | {"line_items": [], "evidence": {}, "flags": [], "extractor": "rules"}
+    return dict.fromkeys(FIELDS) | {"line_items": [], "evidence": {}, "confidence": {}, "flags": [], "extractor": "rules"}
+
+
+# Headings that look like labels but never introduce a value on the next line.
+BARE_HEADINGS = {"invoice", "receipt", "tax invoice"}
+
+
+def stacked_label(line):
+    """Return the field for a line that is only a label, such as 'Bill To' above the customer name."""
+    text = line.strip().rstrip(":").strip()
+    if not text or text.casefold() in BARE_HEADINGS or len(text) > 40:
+        return None
+    return key_for(text)
+
+
+def labelled(lines):
+    """Yield (unit, line, field, raw value), pairing a label-only line with the value on the next line."""
+    pending = None
+    for unit, line in lines:
+        if not line.strip():
+            yield unit, line, None, None  # OCR often leaves blank lines between a label and its value.
+            continue
+        whole_label = stacked_label(line)
+        # "Date of Issue" or "Total Due" alone is a label; its value is on the next line.
+        key, raw = (None, None) if whole_label else extract_label(line)
+        if key is None and pending and not whole_label and not TABLE_HEADER.search(line):
+            key, raw = pending, line.strip()
+        pending = whole_label if key is None else None
+        yield unit, line, key, raw
 
 
 def extract_label(line):
@@ -130,22 +163,24 @@ def extract_label(line):
 def page_groups(sources):
     group = []
     number = None
-    for source in sources:
-        unit, text = source["unit"], source["content"]
-        if not text.strip():
-            continue
-        for line in text.splitlines():
-            key, value = extract_label(line)
-            if key == "number":
-                value = clean(key, value)
-                if number and value and number.casefold() != value.casefold():
-                    trailing = []
-                    while group and re.fullmatch(r"\s*(invoice|tax invoice|receipt)\s*", group[-1][1], re.I):
-                        trailing.insert(0, group.pop())
-                    yield group
-                    group = trailing
-                number = value or number
-            group.append((unit, line))
+    def source_lines():
+        for source in sources:
+            if source["content"].strip():
+                for line in source["content"].splitlines():
+                    yield source["unit"], line
+    for unit, line, key, value in labelled(source_lines()):
+        if key == "number":
+            value = clean(key, value)
+            if number and value and number.casefold() != value.casefold():
+                trailing = []
+                # Headings and a label-only "Invoice No." line belong to the next invoice.
+                while group and (re.fullmatch(r"\s*(invoice|tax invoice|receipt)\s*", group[-1][1], re.I)
+                                 or stacked_label(group[-1][1]) == "number"):
+                    trailing.insert(0, group.pop())
+                yield group
+                group = trailing
+            number = value or number
+        group.append((unit, line))
     if group:
         yield group
 
@@ -153,7 +188,7 @@ def page_groups(sources):
 def from_lines(lines):
     result = invoice()
     in_table = False
-    for unit, line in lines:
+    for unit, line, key, raw in labelled(lines):
         if TABLE_HEADER.search(line):
             in_table = True
             continue
@@ -163,8 +198,7 @@ def from_lines(lines):
             item["evidence"] = {"unit": unit, "quote": line}
             result["line_items"].append(item)
             continue
-        key, raw = extract_label(line)
-        if key:
+        if key and raw is not None:
             value = clean(key, raw)
             if value is not None:
                 if result[key] is not None and result[key] != value:
@@ -207,9 +241,14 @@ def from_rows(sources):
                 result["flags"].append(flag)
                 result[key] = None
                 result["evidence"].pop(key, None)
+                result["confidence"].pop(key, None)
             elif result[key] is None:
                 result[key] = value
                 result["evidence"][key] = {"unit": source["unit"], "quote": fields[key], "cell": raw["cells"].get(key)}
+                result["confidence"][key] = "medium" if raw.get("mapped_by") == "llm" else "high"
+                if raw.get("mapped_by") == "llm":
+                    result["evidence"][key]["mapped_by"] = "llm"
+                    result["extractor"] = "rules + LLM header mapping"
         if any(values.get(key) is not None for key in ("description", "quantity", "unit_price", "amount")):
             item = {key: values.get(key) for key in ("description", "quantity", "unit_price", "amount")}
             item["evidence"] = {"unit": source["unit"], "quote": source["content"]}
@@ -217,15 +256,86 @@ def from_rows(sources):
     return list(grouped.values())
 
 
+class LLMError(Exception):
+    pass
+
+
 def ai_enabled():
     return bool(os.getenv("DOCULENS_LLM_MODEL"))
 
 
-def ai_extract(result, lines):
-    if not ai_enabled() or not lines:
-        return result
-    prompt = Path(__file__).with_name("invoice_prompt.txt").read_text(encoding="utf-8")
+def ai_model():
+    return os.getenv("DOCULENS_LLM_MODEL") or None
+
+
+def prompt(name):
+    return Path(__file__).with_name(name).read_text(encoding="utf-8")
+
+
+def llm_json(system, content):
+    """Call an OpenAI-compatible Chat Completions endpoint and return its JSON object reply.
+
+    Retries rate limits and transient server errors with backoff, and retries once
+    without response_format for providers that do not support JSON mode.
+    """
     base = os.getenv("DOCULENS_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    timeout = float(os.getenv("DOCULENS_LLM_TIMEOUT", "45"))
+    body = {"model": os.environ["DOCULENS_LLM_MODEL"], "response_format": {"type": "json_object"}, "messages": [
+        {"role": "system", "content": system}, {"role": "user", "content": content},
+    ]}
+    for attempt in range(4):
+        request = Request(base + "/chat/completions", data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", "Authorization": "Bearer " + os.getenv("DOCULENS_LLM_KEY", ""),
+        })
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read(2_000_000))
+            text = payload["choices"][0]["message"]["content"].strip()
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+            reply = json.loads(text)
+            if not isinstance(reply, dict):
+                raise LLMError("The model did not return a JSON object")
+            return reply
+        except HTTPError as exc:
+            if exc.code == 400 and "response_format" in body:
+                body.pop("response_format")
+                continue
+            if exc.code not in {408, 409, 429, 500, 502, 503, 504} or attempt == 3:
+                raise LLMError(f"LLM provider returned HTTP {exc.code}") from exc
+            retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+            delay = float(retry_after) if retry_after.replace(".", "", 1).isdigit() else 2 ** attempt
+            time.sleep(min(delay, 20))
+        except (URLError, OSError) as exc:
+            if attempt == 3:
+                raise LLMError("LLM provider is unreachable") from exc
+            time.sleep(2 ** attempt)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            raise LLMError("LLM returned invalid JSON") from exc
+    raise LLMError("LLM provider is unavailable")
+
+
+def score_confidence(result, rule_values, llm_values, ai_ran):
+    """high: rules and LLM agree; medium: one extractor found it; low: they disagree."""
+    confidence = {}
+    for key in FIELDS:
+        if result[key] is None:
+            continue
+        if any(flag.startswith((f"AI and source rules disagree on {key}", f"Conflicting {key} ")) for flag in result["flags"]):
+            confidence[key] = "low"
+        elif ai_ran and rule_values.get(key) is not None and llm_values.get(key) == result[key]:
+            confidence[key] = "high"
+        else:
+            confidence[key] = "medium"
+    result["confidence"] = confidence
+    return result
+
+
+def ai_extract(result, lines):
+    """Ask the LLM for the same invoice and keep only values quoted verbatim from the source lines."""
+    rule_values = {key: result[key] for key in FIELDS}
+    if not ai_enabled() or not lines:
+        return score_confidence(result, rule_values, {}, False)
+    system = prompt("invoice_prompt.txt")
     allowed = defaultdict(list)
     for unit, line in lines:
         allowed[unit].append(line)
@@ -241,54 +351,55 @@ def ai_extract(result, lines):
         chunks.append(chunk)
     if len(chunks) > 25:
         result["flags"].append("Invoice exceeds the AI review limit")
-    ai_items = []
+    ai_items, llm_values, ai_ran = [], {}, False
+
+    def supported(entry):
+        return isinstance(entry, dict) and isinstance(entry.get("unit"), int) and isinstance(entry.get("quote"), str) and (
+            bool(entry["quote"].strip()) and any(entry["quote"] in line for line in allowed[entry["unit"]])
+        )
+
+    def grounded(key, raw, quote):
+        value = clean(key, raw) if isinstance(raw, (str, int, float)) and not isinstance(raw, bool) else None
+        if value is None:
+            return None
+        if key in MONEY:
+            # Compare whole numbers only: "5.00" must not be found inside "55.00".
+            tokens = re.findall(r"(?<![\d.,])[-+]?\d[\d.,]*\d|(?<![\d.,])\d", quote)
+            return value if any(money(token) == value for token in tokens) else None
+        if re.search(r"(?<!\w)" + re.escape(str(raw).strip()) + r"(?!\w)", quote, re.I):
+            return value
+        if key == "date" and any(clean("date", part) == value for part in re.split(r"[:|]", quote)):
+            return value
+        return None
+
     for chunk in chunks[:25]:
-        body = {"model": os.environ["DOCULENS_LLM_MODEL"], "response_format": {"type": "json_object"}, "messages": [
-            {"role": "system", "content": prompt}, {"role": "user", "content": json.dumps(chunk, ensure_ascii=False)},
-        ]}
         try:
-            request = Request(base + "/chat/completions", data=json.dumps(body).encode(), headers={
-                "Content-Type": "application/json", "Authorization": "Bearer " + os.getenv("DOCULENS_LLM_KEY", ""),
-            })
-            with urlopen(request, timeout=35) as response:
-                payload = json.loads(response.read(2_000_000))
-            extracted = json.loads(payload["choices"][0]["message"]["content"])
+            extracted = llm_json(system, json.dumps(chunk, ensure_ascii=False))
             if not isinstance(extracted.get("fields"), dict) or not isinstance(extracted.get("line_items"), list):
-                raise ValueError("Invalid AI response schema")
-            result["extractor"] = "rules + LLM"
-        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+                raise LLMError("Invalid AI response schema")
+        except LLMError:
             result["flags"].append("AI extraction unavailable or returned invalid JSON")
             break
-        def supported(entry):
-            return isinstance(entry, dict) and isinstance(entry.get("unit"), int) and isinstance(entry.get("quote"), str) and (
-                bool(entry["quote"].strip()) and any(entry["quote"] in line for line in allowed[entry["unit"]])
-            )
-        def grounded(key, raw, quote):
-            value = clean(key, raw) if isinstance(raw, (str, int, float)) else None
-            if value is None:
-                return None
-            if str(raw).strip().casefold() in quote.casefold():
-                return value
-            if key in MONEY and any(money(match) == value for match in re.findall(r"[-+]?\d[\d.,]*", quote)):
-                return value
-            return None
+        ai_ran = True
+        result["extractor"] = "rules + LLM"
         for key in FIELDS:
             entry = extracted["fields"].get(key)
-            if supported(entry) and (value := grounded(key, entry.get("value"), entry["quote"])) is not None:
-                flag = f"Conflicting {key} values in the source"
-                if flag in result["flags"]:
-                    continue
-                if result[key] is None:
-                    result[key] = value
-                    result["evidence"][key] = {"unit": entry["unit"], "quote": entry["quote"]}
-                elif result[key] != value and key in result["evidence"] and result["evidence"][key]["quote"] != entry["quote"]:
-                    result["flags"].append(f"AI and source rules disagree on {key}")
+            if not supported(entry) or (value := grounded(key, entry.get("value"), entry["quote"])) is None:
+                continue
+            llm_values.setdefault(key, value)
+            if f"Conflicting {key} values in the source" in result["flags"]:
+                continue
+            if result[key] is None:
+                result[key] = value
+                result["evidence"][key] = {"unit": entry["unit"], "quote": entry["quote"], "extractor": "llm"}
+            elif result[key] != value and key in result["evidence"] and result["evidence"][key]["quote"] != entry["quote"]:
+                result["flags"].append(f"AI and source rules disagree on {key}")
         for entry in extracted["line_items"]:
             if not supported(entry):
                 continue
             item = {key: grounded(key, entry.get(key), entry["quote"]) for key in ("description", "quantity", "unit_price", "amount")}
             if item["description"] and item["amount"] is not None:
-                item["evidence"] = {"unit": entry["unit"], "quote": entry["quote"]}
+                item["evidence"] = {"unit": entry["unit"], "quote": entry["quote"], "extractor": "llm"}
                 ai_items.append(item)
     rule_units = {item["evidence"]["unit"] for item in result["line_items"]}
     seen = set()
@@ -298,7 +409,33 @@ def ai_extract(result, lines):
         if evidence["unit"] not in rule_units and signature not in seen:
             result["line_items"].append(item)
             seen.add(signature)
-    return result
+    return score_confidence(result, rule_values, llm_values, ai_ran)
+
+
+HEADER_FIELDS = (*FIELDS, "description", "quantity", "unit_price", "amount")
+
+
+def ai_map_headers(headers):
+    """Map unfamiliar spreadsheet column headings to invoice fields. Values still come from the cells."""
+    if not ai_enabled():
+        return None
+    try:
+        reply = llm_json(prompt("header_prompt.txt"), json.dumps(
+            [{"column": index, "header": header} for index, header in enumerate(headers)], ensure_ascii=False))
+    except LLMError:
+        return None
+    columns = reply.get("columns")
+    if not isinstance(columns, dict):
+        return None
+    mapped, used = [None] * len(headers), set()
+    for index, field in columns.items():
+        if not str(index).isdigit() or not 0 <= int(index) < len(headers) or field not in HEADER_FIELDS or field in used:
+            continue
+        if not headers[int(index)].strip():
+            continue
+        mapped[int(index)] = field
+        used.add(field)
+    return mapped if "number" in used and len(used) >= 2 else None
 
 
 def identity(data):

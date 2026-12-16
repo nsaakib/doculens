@@ -15,8 +15,18 @@ services:
         sync: false
       - key: DOCULENS_REQUIRE_OBJECT_STORAGE
         value: "1"
+      # 0 runs the worker as a thread inside the API process, so both share one
+      # copy of the embedding model and stay inside the free plan's 512 MB.
       - key: DOCULENS_WORKERS
-        value: "1"
+        value: "0"
+      - key: DOCULENS_EMBEDDINGS
+        value: local
+      - key: DOCULENS_LLM_MODEL
+        sync: false
+      - key: DOCULENS_LLM_KEY
+        sync: false
+      - key: DOCULENS_LLM_BASE_URL
+        sync: false
       - key: DOCULENS_MAX_FILE_MB
         value: "47"
       - key: DOCULENS_S3_ENDPOINT_URL

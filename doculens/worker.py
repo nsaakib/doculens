@@ -6,8 +6,10 @@ from threading import Event, Thread
 import time
 
 from . import parsers
-from .invoices import FIELDS, ai_extract, from_lines, from_rows, identity, key_for, page_groups
-from .store import Store, add_event, encode, index, invoice_text, new_id, reconcile_validation, refresh_comparisons
+from .invoices import FIELDS, ai_extract, ai_map_headers, from_lines, from_rows, identity, key_for, money, page_groups
+from .embeddings import EmbeddingUnavailable
+from .store import (Store, add_event, embed_pending, encode, index, invoice_text, new_id, reconcile_validation,
+                    refresh_comparisons)
 
 
 LEASE = max(5, int(os.getenv("DOCULENS_LEASE_SECONDS", "90")))
@@ -141,11 +143,20 @@ def column_name(index):
     return value
 
 
+MAX_HEADER_LOOKUPS = 5
+
+
+def header_candidate(values):
+    """A row of at least three text cells with no amounts can be a header row."""
+    filled = [value for value in values if value]
+    return len(filled) >= 3 and all(money(value) is None and len(value) <= 60 for value in filled)
+
+
 def read_sheets(store, job, path):
     pending = []
     unit = 0
     for sheet, rows in parsers.sheets(path, job["kind"]):
-        headers = None
+        headers, mapped_by, lookups = None, None, 0
         for number, row in enumerate(rows, 1):
             if number > parsers.MAX_ROWS or len(row) > 1024:
                 raise ValueError("Spreadsheet row or column limit exceeded")
@@ -156,8 +167,15 @@ def read_sheets(store, job, path):
             if unit > parsers.MAX_ROWS:
                 raise ValueError("Spreadsheet exceeds 100,000 nonempty rows")
             candidate = [key_for(value.replace("_", " ")) for value in values]
-            if "number" in candidate and sum(key is not None for key in candidate) >= 2:
+            recognised = "number" in candidate and sum(key is not None for key in candidate) >= 2
+            from_llm = False
+            if not recognised and headers is None and lookups < MAX_HEADER_LOOKUPS and header_candidate(values):
+                lookups += 1
+                if mapped := ai_map_headers(values):
+                    candidate, recognised, from_llm = mapped, True, True
+            if recognised:
                 headers = candidate
+                mapped_by = "llm" if from_llm else "rules"
                 fields, cells = {}, {}
             elif headers:
                 fields = {key: value for key, value in zip(headers, values) if key and value}
@@ -166,7 +184,7 @@ def read_sheets(store, job, path):
                 fields, cells = {}, {}
             content = " | ".join(value for value in values if value)[:parsers.MAX_TEXT]
             pending.append((unit, f"{sheet} · row {number}", "sheet", content, encode({
-                "sheet": sheet, "row": number, "fields": fields, "cells": cells,
+                "sheet": sheet, "row": number, "fields": fields, "cells": cells, "mapped_by": mapped_by,
             }), None))
             if len(pending) >= 100:
                 save_sources(store, job, pending)
@@ -293,10 +311,19 @@ def failure_message(error):
     return f"Could not process the source ({type(error).__name__})"
 
 
+def embed_some(store):
+    try:
+        return embed_pending(store)
+    except EmbeddingUnavailable as exc:
+        print(f"DocuLens embeddings unavailable: {exc}", file=sys.stderr, flush=True)
+        return False
+
+
 def run_one(store):
     job = claim(store)
     if not job:
-        return False
+        # Idle workers attach vectors to new or stale search passages.
+        return embed_some(store)
     try:
         with heartbeat(store, job):
             if job["stage"] == "extract":
@@ -323,14 +350,18 @@ def run_one(store):
     return True
 
 
-def main():
+def main(stop=None):
     store = Store(os.getenv("DOCULENS_DATA", "data"))
+    idle = 0.3
     try:
-        while True:
-            if not run_one(store):
-                if "--drain" in sys.argv:
-                    return
-                time.sleep(0.3)
+        while stop is None or not stop.is_set():
+            if run_one(store):
+                idle = 0.3
+                continue
+            if "--drain" in sys.argv:
+                return
+            time.sleep(idle)
+            idle = min(idle * 2, 2.0)
     finally:
         store.close()
 

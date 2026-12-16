@@ -4,8 +4,8 @@ Interactive OpenAPI documentation is available at /api/docs. Requests to an inst
 
 | Method and path | Purpose |
 | --- | --- |
-| GET /api/health | Service readiness, PostgreSQL and pgvector backend, and authentication mode |
-| GET /api/settings | OCR and LLM capability, access mode, upload limits |
+| GET /api/health | Service readiness, PostgreSQL and pgvector backend, and authentication mode. Exempt from the token and host checks so platform probes work. |
+| GET /api/settings | OCR, LLM model, embedding backend and model, passages awaiting embeddings, access mode, upload limits |
 | GET /api/overview | Status totals and seven-day activity |
 | POST /api/documents | Multipart upload. Repeat the files field for each file. Returns 202 and per-file status. |
 | GET /api/documents | Filter by filename, type, or statuses. Supports limit and offset. |
@@ -17,10 +17,12 @@ Interactive OpenAPI documentation is available at /api/docs. Requests to an inst
 | POST /api/documents/{id}/retry | Requeue failed work and reuse successful pages |
 | GET /api/invoices/{id} | Invoice, evidence, issues and correction history |
 | PATCH /api/invoices/{id} | Save version, values and reason. A stale version returns 409. |
-| GET /api/search | Pass q, mode=keyword or semantic, and optional status and kind. |
+| GET /api/search | Pass q, mode=hybrid (default), keyword or semantic, optional status, kind and limit. Semantic returns 503 if the embedding model is unavailable; hybrid then falls back to keyword results with degraded=true. |
 | POST /api/comparisons | Start a comparison with left and right arrays of document IDs |
 | GET /api/comparisons | Recent saved comparisons |
 | GET /api/comparisons/{id} | Paginated comparison results and status counts |
+
+Each extracted invoice carries `confidence` per field: `high` when rules and the LLM extracted the same value, `medium` when one extractor found it (or a spreadsheet column mapped by the LLM), `low` when they disagree, and `manual` after a correction. Field `evidence` records the source unit and verbatim quote, and `extractor: "llm"` when only the model supplied it.
 
 The invoice correction request uses this shape.
 

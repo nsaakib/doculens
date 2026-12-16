@@ -13,3 +13,5 @@ __pycache__/
 *.pyc
 samples/generated/
 docs/capture/
+.models/
+samples/evaluation/
