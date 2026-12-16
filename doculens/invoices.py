@@ -21,7 +21,8 @@ ALIASES = {
                r"|bill\s*(?:no\.?|number|#)|invoice$|receipt$"),
     "date": r"(?:invoice\s*|receipt\s*|bill\s*|issue\s*)?date(?:\s*of\s*issue)?|dated|issued(?:\s*on)?",
     "supplier": r"supplier(?:\s*name)?|vendor(?:\s*name)?|seller|from|merchant|sold\s*by|issued\s*by",
-    "customer": r"customer(?:\s*name)?|bill(?:ed)?\s*to|invoice\s*to|sold\s*to|buyer|client",
+    "customer": (r"customer(?:\s*name)?|bill(?:ed)?\s*to(?:\s*address)?|invoice\s*to|sold\s*to|buyer|client"
+                 r"|attn\.?|attention"),
     "subtotal": r"sub[\s-]*total|net\s*(?:amount|total)?|total\s*before\s*tax|before\s*tax",
     "tax": r"(?:tax|vat|gst|sales\s*tax)(?:\s*\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?)?(?:\s*amount)?",
     "total": (r"(?:grand\s*|invoice\s*)?total(?:\s*amount)?(?:\s*due)?|amount\s*(?:due|paid|payable)"
@@ -130,6 +131,8 @@ BARE_HEADINGS = {"invoice", "receipt", "tax invoice"}
 # Labels that only count on a line of their own, such as "To:" above the customer.
 STACKED_ONLY = {"to": "customer"}
 COLUMN_GAP = re.compile(r"\s{3,}|\t+")
+# PDF text sometimes glues an amount to the next label: "$4.11ATTN: iViveLabs Limited".
+GLUED_LABEL = re.compile(r"(?<=\d)(?=[A-Z][A-Za-z .]{1,30}:\s)")
 
 
 def stacked_label(line):
@@ -148,12 +151,13 @@ def segments(lines):
     """
     for unit, line in lines:
         text = line.strip()
-        if not COLUMN_GAP.search(text) or TABLE_HEADER.search(text) or LINE.match(text):
+        if not (COLUMN_GAP.search(text) or GLUED_LABEL.search(text)) or TABLE_HEADER.search(text) or LINE.match(text):
             yield unit, line
             continue
         for part in COLUMN_GAP.split(text):
-            if part.strip():
-                yield unit, part.strip()
+            for piece in GLUED_LABEL.split(part):
+                if piece.strip():
+                    yield unit, piece.strip()
 
 
 def labelled(lines):
@@ -396,7 +400,8 @@ def ai_extract(result, lines):
             # Compare whole numbers only: "5.00" must not be found inside "55.00".
             tokens = re.findall(r"(?<![\d.,])[-+]?\d[\d.,]*\d|(?<![\d.,])\d", quote)
             return value if any(money(token) == value for token in tokens) else None
-        if re.search(r"(?<!\w)" + re.escape(str(raw).strip()) + r"(?!\w)", quote, re.I):
+        # A letter must not touch the value, but a digit may ("$4.11ATTN: iViveLabs Limited").
+        if re.search(r"(?<![^\W\d_])" + re.escape(str(raw).strip()) + r"(?![^\W\d_])", quote, re.I):
             return value
         if key == "date" and any(clean("date", part) == value for part in re.split(r"[:|]", quote)):
             return value

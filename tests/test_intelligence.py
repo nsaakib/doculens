@@ -399,6 +399,22 @@ def test_label_is_never_taken_as_a_value():
     assert result["date"] == "2014-08-03"
 
 
+def test_customer_after_glued_amount_and_attn_label():
+    # Text as PyMuPDF reads the AWS sample invoice: the amount runs into the ATTN label.
+    lines = list(enumerate(["Bill to Address:", "        TOTAL AMOUNT DUE ON August 3 , 2014",
+                            "$4.11ATTN: iViveLabs Limited", "93B Sai Yu Chung"], 1))
+    assert from_lines(lines)["customer"] == "iViveLabs Limited"
+
+
+def test_llm_text_value_may_follow_a_digit_in_the_quote(llm):
+    lines = [(1, "$4.11ATTN: iViveLabs Limited"), (1, "Total: 4.11")]
+    llm(FakeProvider({"fields": {
+        "customer": {"value": "iViveLabs Limited", "unit": 1, "quote": "$4.11ATTN: iViveLabs Limited"},
+    }, "line_items": []}))
+    result = ai_extract(from_lines([(1, "Total: 4.11")]), lines)
+    assert result["customer"] == "iViveLabs Limited"
+
+
 def test_columns_do_not_break_line_item_tables():
     lines = list(enumerate(["Description   Quantity   Unit Price   Amount", "Window cleaning   2   75.00   150.00"], 1))
     item = from_lines(lines)["line_items"][0]
