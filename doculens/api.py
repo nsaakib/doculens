@@ -345,8 +345,18 @@ def create_app(data_dir=None, token=None, *, schema=None):
     def retry(request: Request, document_id: str):
         with request.app.state.store.session(write=True) as conn:
             doc = exists(conn, document_id)
+            if doc["status"] in ("completed", "needs_review"):
+                # Reprocess with the current extraction rules. Page text and OCR are reused;
+                # spreadsheets are re-read so header mapping also runs again.
+                stage = "sheets" if doc["kind"] in parsers.TABLES else "extract"
+                conn.execute("DELETE FROM jobs WHERE document_id=%s AND stage IN ('sheets','extract')", (document_id,))
+                schedule(conn, document_id, stage)
+                conn.execute("UPDATE documents SET status='queued',stage='queued',error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=%s",
+                             (document_id,))
+                add_event(conn, document_id, "queued", "Reprocessing requested")
+                return {"id": document_id, "status": "queued"}
             if doc["status"] not in RETRYABLE:
-                raise HTTPException(409, "Only failed or partial documents can be retried")
+                raise HTTPException(409, "The document is still being processed")
             page_errors = [row[0] for row in conn.execute(
                 "SELECT unit FROM sources WHERE document_id=%s AND error IS NOT NULL", (document_id,),
             )]

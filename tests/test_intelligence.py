@@ -291,7 +291,6 @@ def test_document_listing_filters_and_not_found(workspace):
                  f"/api/documents/{first}/sources/99", "/api/comparisons/missing"):
         assert client.get(path).status_code == 404, path
     assert client.post("/api/documents/missing/retry").status_code == 404
-    assert client.post(f"/api/documents/{first}/retry").status_code == 409  # only failed documents
     assert client.patch("/api/invoices/missing", json={"version": 1, "values": {"total": "1"}, "reason": "x"}).status_code == 404
 
 
@@ -404,3 +403,34 @@ def test_columns_do_not_break_line_item_tables():
     lines = list(enumerate(["Description   Quantity   Unit Price   Amount", "Window cleaning   2   75.00   150.00"], 1))
     item = from_lines(lines)["line_items"][0]
     assert (item["description"], item["quantity"], item["amount"]) == ("Window cleaning", "2", "150.00")
+
+
+def test_reprocess_applies_current_rules_and_keeps_corrections(workspace):
+    client, store = workspace
+    expected = invoice_fixture("INV-900")
+    pdf = upload(client, "a.pdf", pdf_bytes(layout(expected, "labelled")))["id"]
+    book = Workbook()
+    book.active.append(["Invoice Number", "Supplier", "Total"])
+    book.active.append(["INV-901", "Northwind", 10])
+    stream = BytesIO()
+    book.save(stream)
+    sheet = upload(client, "b.xlsx", stream.getvalue())["id"]
+    drain(store)
+    record = client.get(f"/api/documents/{pdf}/invoices").json()["items"][0]
+    # Simulate a record produced by older rules, then a reviewer's correction.
+    with store.session(write=True) as conn:
+        data = json.loads(conn.execute("SELECT data FROM invoices WHERE id=%s", (record["id"],)).fetchone()[0])
+        data["date"], data["customer"] = None, "Address:"
+        conn.execute("UPDATE invoices SET data=%s WHERE id=%s", (json.dumps(data), record["id"]))
+    corrected = client.patch("/api/invoices/" + record["id"], json={
+        "version": record["version"], "values": {"total": "1.00"}, "reason": "Checked"}).json()
+    assert client.post(f"/api/documents/{pdf}/retry").json()["status"] == "queued"
+    assert client.post(f"/api/documents/{pdf}/retry").status_code == 409  # already queued
+    assert client.post(f"/api/documents/{sheet}/retry").json()["status"] == "queued"
+    drain(store)
+    refreshed = client.get("/api/invoices/" + record["id"]).json()
+    assert refreshed["data"]["date"] == expected["date"] and refreshed["data"]["customer"] == expected["customer"]
+    assert refreshed["data"]["total"] == "1.00" and refreshed["version"] > corrected["version"]
+    assert client.get(f"/api/documents/{sheet}/invoices").json()["items"][0]["data"]["number"] == "INV-901"
+    events = [event["detail"] for event in client.get(f"/api/documents/{pdf}").json()["events"]]
+    assert "Reprocessing requested" in events

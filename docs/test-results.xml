@@ -1,1 +1,69 @@
-<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="37" time="56.007" timestamp="2026-12-16T01:55:51.538048-08:00"><testcase classname="tests.test_doculens" name="test_upload_pipeline_and_failures" time="3.871" /><testcase classname="tests.test_doculens" name="test_ocr_png_jpg_and_tiff_frames" time="10.117" /><testcase classname="tests.test_doculens" name="test_comparisons_corrections_and_search" time="2.289" /><testcase classname="tests.test_doculens" name="test_worker_lease_reuses_saved_page" time="1.403" /><testcase classname="tests.test_doculens" name="test_partial_document_retries_only_unreadable_pages" time="1.381" /><testcase classname="tests.test_doculens" name="test_financial_validation_and_unknown_values" time="0.107" /><testcase classname="tests.test_doculens" name="test_llm_only_accepts_source_supported_values" time="0.088" /><testcase classname="tests.test_doculens" name="test_auth_and_cross_origin_boundary" time="0.771" /><testcase classname="tests.test_doculens" name="test_vercel_origin_and_preflight" time="0.716" /><testcase classname="tests.test_doculens" name="test_object_storage_survives_lost_local_cache" time="4.924" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[labelled-USD]" time="0.084" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[european-EUR]" time="0.104" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[stacked-USD]" time="0.099" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[receipt-GBP]" time="0.107" /><testcase classname="tests.test_intelligence" name="test_stacked_labels_survive_ocr_blank_lines" time="0.086" /><testcase classname="tests.test_intelligence" name="test_unlabelled_heading_is_not_treated_as_a_value" time="0.090" /><testcase classname="tests.test_intelligence" name="test_llm_fills_fields_rules_miss_and_scores_confidence" time="0.133" /><testcase classname="tests.test_intelligence" name="test_llm_disagreement_is_low_confidence_and_flagged" time="0.083" /><testcase classname="tests.test_intelligence" name="test_llm_retries_rate_limits_and_json_mode_refusal" time="0.093" /><testcase classname="tests.test_intelligence" name="test_llm_outage_keeps_rule_values" time="0.085" /><testcase classname="tests.test_intelligence" name="test_llm_maps_unfamiliar_spreadsheet_headers" time="0.915" /><testcase classname="tests.test_intelligence" name="test_spreadsheet_without_llm_does_not_guess_headers" time="0.982" /><testcase classname="tests.test_intelligence" name="test_chunks_split_long_text_on_lines" time="0.094" /><testcase classname="tests.test_intelligence" name="test_semantic_search_uses_meaning_with_local_model" time="2.950" /><testcase classname="tests.test_intelligence" name="test_stale_embeddings_are_rebuilt_in_the_background" time="1.130" /><testcase classname="tests.test_intelligence" name="test_search_modes_and_degraded_hybrid" time="1.137" /><testcase classname="tests.test_intelligence" name="test_document_listing_filters_and_not_found" time="1.250" /><testcase classname="tests.test_intelligence" name="test_correction_validation" time="0.988" /><testcase classname="tests.test_intelligence" name="test_health_ignores_internal_host_but_api_does_not" time="0.600" /><testcase classname="tests.test_intelligence" name="test_rejects_bad_uploads" time="0.900" /><testcase classname="tests.test_intelligence" name="test_unreadable_documents_fail_cleanly_and_can_be_retried" time="1.802" /><testcase classname="tests.test_intelligence" name="test_ocr_reads_degraded_scans[noisy]" time="3.215" /><testcase classname="tests.test_intelligence" name="test_ocr_reads_degraded_scans[skewed]" time="2.387" /><testcase classname="tests.test_intelligence" name="test_ocr_reads_degraded_scans[low-res]" time="2.156" /><testcase classname="tests.test_intelligence" name="test_side_by_side_columns_are_read_separately" time="0.084" /><testcase classname="tests.test_intelligence" name="test_label_is_never_taken_as_a_value" time="0.086" /><testcase classname="tests.test_intelligence" name="test_columns_do_not_break_line_item_tables" time="0.085" /></testsuite></testsuites>
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="38" time="142.025" timestamp="2026-12-16T02:06:29.801341-08:00"><testcase classname="tests.test_doculens" name="test_upload_pipeline_and_failures" time="2.730" /><testcase classname="tests.test_doculens" name="test_ocr_png_jpg_and_tiff_frames" time="9.330" /><testcase classname="tests.test_doculens" name="test_comparisons_corrections_and_search" time="2.296" /><testcase classname="tests.test_doculens" name="test_worker_lease_reuses_saved_page" time="1.325" /><testcase classname="tests.test_doculens" name="test_partial_document_retries_only_unreadable_pages" time="1.109" /><testcase classname="tests.test_doculens" name="test_financial_validation_and_unknown_values" time="0.091" /><testcase classname="tests.test_doculens" name="test_llm_only_accepts_source_supported_values" time="0.096" /><testcase classname="tests.test_doculens" name="test_auth_and_cross_origin_boundary" time="0.645" /><testcase classname="tests.test_doculens" name="test_vercel_origin_and_preflight" time="0.636" /><testcase classname="tests.test_doculens" name="test_object_storage_survives_lost_local_cache" time="4.772" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[labelled-USD]" time="0.090" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[european-EUR]" time="0.086" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[stacked-USD]" time="0.091" /><testcase classname="tests.test_intelligence" name="test_rules_read_each_layout[receipt-GBP]" time="0.089" /><testcase classname="tests.test_intelligence" name="test_stacked_labels_survive_ocr_blank_lines" time="0.084" /><testcase classname="tests.test_intelligence" name="test_unlabelled_heading_is_not_treated_as_a_value" time="0.088" /><testcase classname="tests.test_intelligence" name="test_llm_fills_fields_rules_miss_and_scores_confidence" time="0.096" /><testcase classname="tests.test_intelligence" name="test_llm_disagreement_is_low_confidence_and_flagged" time="0.110" /><testcase classname="tests.test_intelligence" name="test_llm_retries_rate_limits_and_json_mode_refusal" time="0.100" /><testcase classname="tests.test_intelligence" name="test_llm_outage_keeps_rule_values" time="0.094" /><testcase classname="tests.test_intelligence" name="test_llm_maps_unfamiliar_spreadsheet_headers" time="0.996" /><testcase classname="tests.test_intelligence" name="test_spreadsheet_without_llm_does_not_guess_headers" time="0.904" /><testcase classname="tests.test_intelligence" name="test_chunks_split_long_text_on_lines" time="0.077" /><testcase classname="tests.test_intelligence" name="test_semantic_search_uses_meaning_with_local_model" time="6.212" /><testcase classname="tests.test_intelligence" name="test_stale_embeddings_are_rebuilt_in_the_background" time="2.120" /><testcase classname="tests.test_intelligence" name="test_search_modes_and_degraded_hybrid" time="10.909"><error message="failed on teardown with &quot;psycopg.errors.ConnectionTimeout: connection timeout expired&quot;">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000012D1FEB5510&gt;
+
+    @pytest.fixture(autouse=True)
+    def database_schema(monkeypatch):
+        schema = "doculens_test_" + new_id()
+        monkeypatch.setenv("DOCULENS_DB_SCHEMA", schema)
+        yield
+&gt;       drop_test_schema(schema)
+
+tests\test_intelligence.py:25: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+doculens\store.py:362: in drop_test_schema
+    with connect(database_url(), connect_timeout=5) as conn:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = &lt;class 'psycopg.Connection'&gt;
+conninfo = 'user=doculens dbname=doculens host=127.0.0.1 port=5433 connect_timeout=5 hostaddr=127.0.0.1'
+autocommit = False, prepare_threshold = 5, context = None, row_factory = None
+cursor_factory = None, kwargs = {'connect_timeout': 5}
+
+    @classmethod
+    def connect(
+        cls,
+        conninfo: str = "",
+        *,
+        autocommit: bool = False,
+        prepare_threshold: int | None = 5,
+        context: AdaptContext | None = None,
+        row_factory: RowFactory[Row] | None = None,
+        cursor_factory: type[Cursor[Row]] | None = None,
+        **kwargs: ConnParam,
+    ) -&gt; Self:
+        """
+        Connect to a database server and return a new `Connection` instance.
+        """
+    
+        params = cls._get_connection_params(conninfo, **kwargs)
+        timeout = timeout_from_conninfo(params)
+        rv = None
+        attempts = conninfo_attempts(params)
+        conn_errors: list[tuple[e.Error, str]] = []
+        for attempt in attempts:
+            tdescr = (attempt.get("host"), attempt.get("port"), attempt.get("hostaddr"))
+            descr = "host: %r, port: %r, hostaddr: %r" % tdescr
+            logger.debug("connection attempt: %s", descr)
+            try:
+                conninfo = make_conninfo("", **attempt)
+                rv = cls._connect_attempt(conninfo, timeout=timeout)
+            except e._WaitTimeout:
+                tex = e.ConnectionTimeout("connection timeout expired")
+                logger.debug("connection failed: %s: %s", descr, str(tex))
+                conn_errors.append((tex, descr))
+            except e.Error as ex:
+                logger.debug("connection failed: %s: %s", descr, str(ex))
+                conn_errors.append((ex, descr))
+            except e._NO_TRACEBACK as ex:
+                raise ex.with_traceback(None)
+            else:
+                logger.debug("connection succeeded: %s", descr)
+                break
+    
+        if not rv:
+            last_ex = conn_errors[-1][0]
+            if len(conn_errors) == 1:
+&gt;               raise last_ex.with_traceback(None)
+E               psycopg.errors.ConnectionTimeout: connection timeout expired
+
+.venv\Lib\site-packages\psycopg\connection.py:126: ConnectionTimeout</error></testcase><testcase classname="tests.test_intelligence" name="test_document_listing_filters_and_not_found" time="12.998" /><testcase classname="tests.test_intelligence" name="test_correction_validation" time="20.139" /><testcase classname="tests.test_intelligence" name="test_health_ignores_internal_host_but_api_does_not" time="1.510" /><testcase classname="tests.test_intelligence" name="test_rejects_bad_uploads" time="1.733" /><testcase classname="tests.test_intelligence" name="test_unreadable_documents_fail_cleanly_and_can_be_retried" time="3.182" /><testcase classname="tests.test_intelligence" name="test_ocr_reads_degraded_scans[noisy]" time="9.214" /><testcase classname="tests.test_intelligence" name="test_ocr_reads_degraded_scans[skewed]" time="10.845" /><testcase classname="tests.test_intelligence" name="test_ocr_reads_degraded_scans[low-res]" time="9.430" /><testcase classname="tests.test_intelligence" name="test_side_by_side_columns_are_read_separately" time="0.161" /><testcase classname="tests.test_intelligence" name="test_label_is_never_taken_as_a_value" time="0.227" /><testcase classname="tests.test_intelligence" name="test_columns_do_not_break_line_item_tables" time="0.267" /><testcase classname="tests.test_intelligence" name="test_reprocess_applies_current_rules_and_keeps_corrections" time="4.916" /></testsuite></testsuites>

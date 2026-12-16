@@ -14,7 +14,7 @@ Interactive OpenAPI documentation is available at /api/docs. Requests to an inst
 | GET /api/documents/{id}/sources | Page or row metadata. Use errors=true to list failed sources. |
 | GET /api/documents/{id}/sources/{unit} | Extracted text and spreadsheet references |
 | GET /api/documents/{id}/sources/{unit}/preview | PNG preview of a page or image frame |
-| POST /api/documents/{id}/retry | Requeue failed work and reuse successful pages |
+| POST /api/documents/{id}/retry | Failed or partial: requeue failed work and reuse successful pages. Completed or needs review: reprocess with the current rules and LLM settings, reusing page text and OCR (spreadsheets are re-read). Corrections are kept. |
 | GET /api/invoices/{id} | Invoice, evidence, issues and correction history |
 | PATCH /api/invoices/{id} | Save version, values and reason. A stale version returns 409. |
 | GET /api/search | Pass q, mode=hybrid (default), keyword or semantic, optional status, kind and limit. Semantic returns 503 if the embedding model is unavailable; hybrid then falls back to keyword results with degraded=true. |

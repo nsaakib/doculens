@@ -369,7 +369,8 @@ function DocumentDetail({ selection, close, refresh, changed, retry }) {
     <button className="back-button" onClick={close}><ArrowLeft size={17}/>Back to workspace</button>
     <div className="page-heading"><div><h1>{doc.data?.name || 'Document detail'}</h1>
       <p>{doc.data ? <><Badge status={doc.data.status} /> <span className="detail-count">{doc.data.processed.toLocaleString()}{doc.data.total ? ' / ' + doc.data.total.toLocaleString() : ''} source units processed</span></> : 'Loading document…'}</p></div>
-      {doc.data && ['failed', 'partial'].includes(doc.data.status) && <button className="button primary" onClick={() => retry(id)}><RotateCcw size={16}/>Retry processing</button>}</div>
+      {doc.data && ['failed', 'partial'].includes(doc.data.status) && <button className="button primary" onClick={() => retry(id)}><RotateCcw size={16}/>Retry processing</button>}
+      {doc.data && ['completed', 'needs_review'].includes(doc.data.status) && <button className="button" title="Extract again with the current rules and LLM settings. Corrections are kept." onClick={() => retry(id)}><RotateCcw size={16}/>Reprocess</button>}</div>
     <ErrorText error={doc.error || records.error || direct.error || doc.data?.error} />
     {doc.data?.status === 'processing' && <progress className="wide-progress" value={doc.data.processed} max={doc.data.total || 1} />}
     {doc.data?.failed_units > 0 && <div className="panel failure-panel"><button className="button small" onClick={() => setFailed(!failed)}>{failed ? 'Hide' : 'Show'} failed sources ({doc.data.failed_units})</button>
@@ -510,7 +511,7 @@ function App() {
     window.scrollTo(0, 0)
   }
   async function retry(id) {
-    try { await api('/documents/' + id + '/retry', { method: 'POST' }); setNotice('Retry queued'); changed() }
+    try { await api('/documents/' + id + '/retry', { method: 'POST' }); setNotice('Processing queued'); changed() }
     catch (error) { setNotice(error.message) }
   }
   useEffect(() => {

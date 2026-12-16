@@ -1,60 +1,136 @@
 # DocuLens automated test results
-# 2026-12-16T09:55Z · Python 3.11.7 · PostgreSQL 16.2 + pgvector 0.6.2 · Tesseract 5.5.3 · embeddings: hash for pipeline tests, BAAI/bge-small-en-v1.5 for the semantic test
+# 2026-12-16T10:06Z · Python 3.11.7 · PostgreSQL 16.2 + pgvector 0.6.2 · Tesseract 5.5.3 · embeddings: hash for pipeline tests, BAAI/bge-small-en-v1.5 for the semantic test
 
 ============================= test session starts =============================
 platform win32 -- Python 3.11.7, pytest-9.2.0, pluggy-1.7.0 -- .venv\Scripts\python.exe
-rootdir: D:\assesment
+rootdir: d:\assesment
 plugins: anyio-4.16.0
-collecting ... collected 37 items
+collecting ... collected 38 items
 
 tests/test_doculens.py::test_upload_pipeline_and_failures PASSED         [  2%]
 tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames PASSED          [  5%]
-tests/test_doculens.py::test_comparisons_corrections_and_search PASSED   [  8%]
+tests/test_doculens.py::test_comparisons_corrections_and_search PASSED   [  7%]
 tests/test_doculens.py::test_worker_lease_reuses_saved_page PASSED       [ 10%]
 tests/test_doculens.py::test_partial_document_retries_only_unreadable_pages PASSED [ 13%]
-tests/test_doculens.py::test_financial_validation_and_unknown_values PASSED [ 16%]
+tests/test_doculens.py::test_financial_validation_and_unknown_values PASSED [ 15%]
 tests/test_doculens.py::test_llm_only_accepts_source_supported_values PASSED [ 18%]
 tests/test_doculens.py::test_auth_and_cross_origin_boundary PASSED       [ 21%]
-tests/test_doculens.py::test_vercel_origin_and_preflight PASSED          [ 24%]
-tests/test_doculens.py::test_object_storage_survives_lost_local_cache PASSED [ 27%]
-tests/test_intelligence.py::test_rules_read_each_layout[labelled-USD] PASSED [ 29%]
-tests/test_intelligence.py::test_rules_read_each_layout[european-EUR] PASSED [ 32%]
-tests/test_intelligence.py::test_rules_read_each_layout[stacked-USD] PASSED [ 35%]
-tests/test_intelligence.py::test_rules_read_each_layout[receipt-GBP] PASSED [ 37%]
-tests/test_intelligence.py::test_stacked_labels_survive_ocr_blank_lines PASSED [ 40%]
-tests/test_intelligence.py::test_unlabelled_heading_is_not_treated_as_a_value PASSED [ 43%]
-tests/test_intelligence.py::test_llm_fills_fields_rules_miss_and_scores_confidence PASSED [ 45%]
-tests/test_intelligence.py::test_llm_disagreement_is_low_confidence_and_flagged PASSED [ 48%]
-tests/test_intelligence.py::test_llm_retries_rate_limits_and_json_mode_refusal PASSED [ 51%]
-tests/test_intelligence.py::test_llm_outage_keeps_rule_values PASSED     [ 54%]
-tests/test_intelligence.py::test_llm_maps_unfamiliar_spreadsheet_headers PASSED [ 56%]
-tests/test_intelligence.py::test_spreadsheet_without_llm_does_not_guess_headers PASSED [ 59%]
-tests/test_intelligence.py::test_chunks_split_long_text_on_lines PASSED  [ 62%]
-tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model PASSED [ 64%]
-tests/test_intelligence.py::test_stale_embeddings_are_rebuilt_in_the_background PASSED [ 67%]
-tests/test_intelligence.py::test_search_modes_and_degraded_hybrid PASSED [ 70%]
-tests/test_intelligence.py::test_document_listing_filters_and_not_found PASSED [ 72%]
-tests/test_intelligence.py::test_correction_validation PASSED            [ 75%]
-tests/test_intelligence.py::test_health_ignores_internal_host_but_api_does_not PASSED [ 78%]
-tests/test_intelligence.py::test_rejects_bad_uploads PASSED              [ 81%]
-tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried PASSED [ 83%]
-tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy] PASSED  [ 86%]
-tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed] PASSED [ 89%]
-tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res] PASSED [ 91%]
-tests/test_intelligence.py::test_side_by_side_columns_are_read_separately PASSED [ 94%]
-tests/test_intelligence.py::test_label_is_never_taken_as_a_value PASSED  [ 97%]
-tests/test_intelligence.py::test_columns_do_not_break_line_item_tables PASSED [100%]
+tests/test_doculens.py::test_vercel_origin_and_preflight PASSED          [ 23%]
+tests/test_doculens.py::test_object_storage_survives_lost_local_cache PASSED [ 26%]
+tests/test_intelligence.py::test_rules_read_each_layout[labelled-USD] PASSED [ 28%]
+tests/test_intelligence.py::test_rules_read_each_layout[european-EUR] PASSED [ 31%]
+tests/test_intelligence.py::test_rules_read_each_layout[stacked-USD] PASSED [ 34%]
+tests/test_intelligence.py::test_rules_read_each_layout[receipt-GBP] PASSED [ 36%]
+tests/test_intelligence.py::test_stacked_labels_survive_ocr_blank_lines PASSED [ 39%]
+tests/test_intelligence.py::test_unlabelled_heading_is_not_treated_as_a_value PASSED [ 42%]
+tests/test_intelligence.py::test_llm_fills_fields_rules_miss_and_scores_confidence PASSED [ 44%]
+tests/test_intelligence.py::test_llm_disagreement_is_low_confidence_and_flagged PASSED [ 47%]
+tests/test_intelligence.py::test_llm_retries_rate_limits_and_json_mode_refusal PASSED [ 50%]
+tests/test_intelligence.py::test_llm_outage_keeps_rule_values PASSED     [ 52%]
+tests/test_intelligence.py::test_llm_maps_unfamiliar_spreadsheet_headers PASSED [ 55%]
+tests/test_intelligence.py::test_spreadsheet_without_llm_does_not_guess_headers PASSED [ 57%]
+tests/test_intelligence.py::test_chunks_split_long_text_on_lines PASSED  [ 60%]
+tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model PASSED [ 63%]
+tests/test_intelligence.py::test_stale_embeddings_are_rebuilt_in_the_background PASSED [ 65%]
+tests/test_intelligence.py::test_search_modes_and_degraded_hybrid PASSED [ 68%]
+tests/test_intelligence.py::test_search_modes_and_degraded_hybrid ERROR  [ 68%]
+tests/test_intelligence.py::test_document_listing_filters_and_not_found PASSED [ 71%]
+tests/test_intelligence.py::test_correction_validation PASSED            [ 73%]
+tests/test_intelligence.py::test_health_ignores_internal_host_but_api_does_not PASSED [ 76%]
+tests/test_intelligence.py::test_rejects_bad_uploads PASSED              [ 78%]
+tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried PASSED [ 81%]
+tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy] PASSED  [ 84%]
+tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed] PASSED [ 86%]
+tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res] PASSED [ 89%]
+tests/test_intelligence.py::test_side_by_side_columns_are_read_separately PASSED [ 92%]
+tests/test_intelligence.py::test_label_is_never_taken_as_a_value PASSED  [ 94%]
+tests/test_intelligence.py::test_columns_do_not_break_line_item_tables PASSED [ 97%]
+tests/test_intelligence.py::test_reprocess_applies_current_rules_and_keeps_corrections PASSED [100%]
 
------------ generated xml file: docs\test-results.xml ------------
+=================================== ERRORS ====================================
+_________ ERROR at teardown of test_search_modes_and_degraded_hybrid __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000012D1FEB5510>
+
+    @pytest.fixture(autouse=True)
+    def database_schema(monkeypatch):
+        schema = "doculens_test_" + new_id()
+        monkeypatch.setenv("DOCULENS_DB_SCHEMA", schema)
+        yield
+>       drop_test_schema(schema)
+
+tests\test_intelligence.py:25: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+doculens\store.py:362: in drop_test_schema
+    with connect(database_url(), connect_timeout=5) as conn:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = <class 'psycopg.Connection'>
+conninfo = 'user=doculens dbname=doculens host=127.0.0.1 port=5433 connect_timeout=5 hostaddr=127.0.0.1'
+autocommit = False, prepare_threshold = 5, context = None, row_factory = None
+cursor_factory = None, kwargs = {'connect_timeout': 5}
+
+    @classmethod
+    def connect(
+        cls,
+        conninfo: str = "",
+        *,
+        autocommit: bool = False,
+        prepare_threshold: int | None = 5,
+        context: AdaptContext | None = None,
+        row_factory: RowFactory[Row] | None = None,
+        cursor_factory: type[Cursor[Row]] | None = None,
+        **kwargs: ConnParam,
+    ) -> Self:
+        """
+        Connect to a database server and return a new `Connection` instance.
+        """
+    
+        params = cls._get_connection_params(conninfo, **kwargs)
+        timeout = timeout_from_conninfo(params)
+        rv = None
+        attempts = conninfo_attempts(params)
+        conn_errors: list[tuple[e.Error, str]] = []
+        for attempt in attempts:
+            tdescr = (attempt.get("host"), attempt.get("port"), attempt.get("hostaddr"))
+            descr = "host: %r, port: %r, hostaddr: %r" % tdescr
+            logger.debug("connection attempt: %s", descr)
+            try:
+                conninfo = make_conninfo("", **attempt)
+                rv = cls._connect_attempt(conninfo, timeout=timeout)
+            except e._WaitTimeout:
+                tex = e.ConnectionTimeout("connection timeout expired")
+                logger.debug("connection failed: %s: %s", descr, str(tex))
+                conn_errors.append((tex, descr))
+            except e.Error as ex:
+                logger.debug("connection failed: %s: %s", descr, str(ex))
+                conn_errors.append((ex, descr))
+            except e._NO_TRACEBACK as ex:
+                raise ex.with_traceback(None)
+            else:
+                logger.debug("connection succeeded: %s", descr)
+                break
+    
+        if not rv:
+            last_ex = conn_errors[-1][0]
+            if len(conn_errors) == 1:
+>               raise last_ex.with_traceback(None)
+E               psycopg.errors.ConnectionTimeout: connection timeout expired
+
+.venv\Lib\site-packages\psycopg\connection.py:126: ConnectionTimeout
+----------- generated xml file: d:\assesment\docs\test-results.xml ------------
 ============================ slowest 10 durations =============================
-8.56s call     tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames
-4.26s call     tests/test_doculens.py::test_object_storage_survives_lost_local_cache
-2.60s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy]
-2.50s call     tests/test_doculens.py::test_upload_pipeline_and_failures
-2.36s call     tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model
-1.74s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed]
-1.61s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res]
-1.18s call     tests/test_doculens.py::test_comparisons_corrections_and_search
-1.13s call     tests/test_intelligence.py::test_unreadable_documents_fail_cleanly_and_can_be_retried
-1.01s setup    tests/test_doculens.py::test_upload_pipeline_and_failures
-============================= 37 passed in 56.08s =============================
+14.65s setup    tests/test_intelligence.py::test_correction_validation
+9.37s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[skewed]
+8.64s call     tests/test_intelligence.py::test_document_listing_filters_and_not_found
+8.26s call     tests/test_doculens.py::test_ocr_png_jpg_and_tiff_frames
+7.85s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[low-res]
+7.68s call     tests/test_intelligence.py::test_ocr_reads_degraded_scans[noisy]
+5.90s teardown tests/test_intelligence.py::test_search_modes_and_degraded_hybrid
+5.21s call     tests/test_intelligence.py::test_semantic_search_uses_meaning_with_local_model
+4.39s call     tests/test_intelligence.py::test_correction_validation
+4.15s call     tests/test_doculens.py::test_object_storage_survives_lost_local_cache
+=========================== short test summary info ===========================
+ERROR tests/test_intelligence.py::test_search_modes_and_degraded_hybrid - psy...
+=================== 38 passed, 1 error in 143.09s (0:02:23) ===================

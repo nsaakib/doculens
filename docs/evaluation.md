@@ -82,7 +82,7 @@ The first version of the rules picked up wrong values on these documents. On the
 
 ## Automated tests
 
-All 37 tests pass. Saved output: [test-results.txt](test-results.txt) · [JUnit XML](test-results.xml).
+All 38 tests pass. Saved output: [test-results.txt](test-results.txt) · [JUnit XML](test-results.xml).
 
 | Area | Tests |
 | --- | --- |

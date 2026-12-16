@@ -121,7 +121,7 @@ try {
   await page.getByRole('button', { name: 'Processing', exact: true }).click()
   await page.getByRole('button', { name: /damaged.pdf/ }).waitFor()
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
-  await page.getByText('Retry queued').waitFor()
+  await page.getByText('Processing queued').waitFor()
   await status('damaged.pdf')
   await title('Failed documents can be retried, with the error history retained.')
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
