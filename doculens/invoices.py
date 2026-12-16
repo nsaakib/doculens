@@ -2,6 +2,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,9 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+log = logging.getLogger("doculens.llm")
+# Some providers (Groq via Cloudflare) reject urllib's default User-Agent with HTTP 403.
+USER_AGENT = "DocuLens/1.0"
 
 FIELDS = ("number", "date", "supplier", "customer", "subtotal", "tax", "total", "currency", "discount", "shipping")
 MONEY = {"subtotal", "tax", "total", "discount", "shipping", "quantity", "unit_price", "amount"}
@@ -310,7 +314,8 @@ def llm_json(system, content):
     ]}
     for attempt in range(4):
         request = Request(base + "/chat/completions", data=json.dumps(body).encode(), headers={
-            "Content-Type": "application/json", "Authorization": "Bearer " + os.getenv("DOCULENS_LLM_KEY", ""),
+            "Content-Type": "application/json", "User-Agent": USER_AGENT,
+            "Authorization": "Bearer " + os.getenv("DOCULENS_LLM_KEY", ""),
         })
         try:
             with urlopen(request, timeout=timeout) as response:
@@ -402,7 +407,8 @@ def ai_extract(result, lines):
             extracted = llm_json(system, json.dumps(chunk, ensure_ascii=False))
             if not isinstance(extracted.get("fields"), dict) or not isinstance(extracted.get("line_items"), list):
                 raise LLMError("Invalid AI response schema")
-        except LLMError:
+        except LLMError as exc:
+            log.warning("AI extraction failed: %s", exc)
             result["flags"].append("AI extraction unavailable or returned invalid JSON")
             break
         ai_ran = True
@@ -447,7 +453,8 @@ def ai_map_headers(headers):
     try:
         reply = llm_json(prompt("header_prompt.txt"), json.dumps(
             [{"column": index, "header": header} for index, header in enumerate(headers)], ensure_ascii=False))
-    except LLMError:
+    except LLMError as exc:
+        log.warning("AI header mapping failed: %s", exc)
         return None
     columns = reply.get("columns")
     if not isinstance(columns, dict):

@@ -134,7 +134,7 @@ def _api_embed(texts):
     body = json.dumps({"model": model_name(), "input": texts, "dimensions": DIMENSIONS}).encode()
     for attempt in range(3):
         request = Request(base + "/embeddings", data=body, headers={
-            "Content-Type": "application/json", "Authorization": "Bearer " + key,
+            "Content-Type": "application/json", "User-Agent": "DocuLens/1.0", "Authorization": "Bearer " + key,
         })
         try:
             with urlopen(request, timeout=40) as response:
